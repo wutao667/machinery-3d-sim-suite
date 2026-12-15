@@ -65,7 +65,7 @@ BRIDGE_SNIPPET = f"""{START_MARKER}
             <div style="font-size: 12px; color: #94a3b8; margin-top: 2px;">点击任意设备即可立即投放到工地空位，支持多台机械同场协同仿真</div>
           </div>
           <div style="display: flex; gap: 8px; align-items: center;">
-            <a id="link-full-gallery" href="https://wutao667.github.io/machinery-3d-sim-suite/" target="_blank" style="
+            <a id="link-full-gallery" href="/gallery/" target="_blank" style="
               background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.35);
               border-radius: 8px; padding: 5px 11px; font-size: 12px; font-weight: 600;
               text-decoration: none;
@@ -97,7 +97,7 @@ BRIDGE_SNIPPET = f"""{START_MARKER}
       (function () {{
         const IS_LOCAL = ["localhost", "127.0.0.1"].includes(window.location.hostname);
         const SITE_API = IS_LOCAL ? "http://127.0.0.1:8082" : window.location.origin;
-        const GALLERY_URL = IS_LOCAL ? "http://127.0.0.1:8090/" : "https://wutao667.github.io/machinery-3d-sim-suite/";
+        const GALLERY_URL = IS_LOCAL ? "http://127.0.0.1:8090/" : (window.location.origin + "/gallery/");
         const fullGalleryLink = document.getElementById("link-full-gallery");
         if (fullGalleryLink) fullGalleryLink.href = GALLERY_URL;
         const fleetBar = document.getElementById("site-fleet-bar");

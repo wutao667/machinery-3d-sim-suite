@@ -431,9 +431,13 @@
 
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const IS_LOCAL = ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
-    // Production remote Construction Site server (Caddy HTTPS)
-    const REMOTE_SITE_URL = URL_PARAMS.get("site") || "https://sim.zeaho.site/";
-    const REMOTE_SITE_API = URL_PARAMS.get("api") || "https://sim.zeaho.site";
+    const IS_SELF_HOSTED_GALLERY = !IS_LOCAL && window.location.pathname.startsWith("/gallery");
+    // 3 deployment modes:
+    //  1) Self-hosted on sim.zeaho.site/gallery/ -> same-origin Construction Site (no GitHub dependency!)
+    //  2) Local dev (127.0.0.1:8090) -> local Construction Site (8081/8082)
+    //  3) Independent GitHub Pages (wutao667.github.io) -> standalone 3D showcase (unless ?site=...&api=... passed)
+    const REMOTE_SITE_URL = URL_PARAMS.get("site") || (IS_SELF_HOSTED_GALLERY ? (window.location.origin + "/") : "");
+    const REMOTE_SITE_API = URL_PARAMS.get("api") || (IS_SELF_HOSTED_GALLERY ? window.location.origin : "");
     const SITE_URL = REMOTE_SITE_URL || (IS_LOCAL ? "http://127.0.0.1:8081/" : "");
     const SITE_API = REMOTE_SITE_API || (IS_LOCAL ? "http://127.0.0.1:8082" : "");
     const HAS_LIVE_SITE = Boolean(SITE_URL && SITE_API);
