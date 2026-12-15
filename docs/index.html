@@ -704,18 +704,46 @@
 
       const item = { cardEl: card, vpEl, scene, camera, controls, modelRoot: null, meta, initPos, initTarget };
 
-      // Per-card loading / error status badge
+      // Per-card loading progress bar / error overlay
       const statusBadge = document.createElement("div");
-      statusBadge.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:#94a3b8;pointer-events:none;background:rgba(11,15,23,0.45);";
-      statusBadge.textContent = renderer ? "正在加载 3D 模型..." : "WebGL 不可用（仅显示参数与工地入口）";
+      statusBadge.style.cssText =
+        "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;background:rgba(11,15,23,0.52);transition:opacity 0.28s ease;";
+      if (renderer) {
+        const estMb = ((meta.stats?.size_kb || 1500) / 1024).toFixed(1);
+        statusBadge.innerHTML = `
+          <div style="width:min(240px,78%);background:rgba(15,23,42,0.92);border:1px solid rgba(56,189,248,0.42);border-radius:12px;padding:12px 15px;box-shadow:0 8px 24px rgba(0,0,0,0.5);">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px;">
+              <span class="ld-title" style="font-size:12px;font-weight:700;color:#e2e8f0;">加载 3D 模型</span>
+              <span class="ld-pct" style="font-size:12px;font-weight:800;color:#38bdf8;font-variant-numeric:tabular-nums;">0%</span>
+            </div>
+            <div style="width:100%;height:6px;background:rgba(148,163,184,0.20);border-radius:999px;overflow:hidden;">
+              <div class="ld-bar" style="width:4%;height:100%;border-radius:999px;background:linear-gradient(90deg,#0284c7,#38bdf8,#f59e0b);transition:width 0.15s ease-out;"></div>
+            </div>
+            <div class="ld-sub" style="font-size:11px;color:#94a3b8;margin-top:6px;">0.0 / ${estMb} MB</div>
+          </div>
+        `;
+      } else {
+        statusBadge.innerHTML = `<div style="font-size:12px;color:#fca5a5;">WebGL 不可用（仅显示参数与工地入口）</div>`;
+      }
       vpEl.appendChild(statusBadge);
 
       // Load GLB (cache-busted so re-exported models always appear fresh)
       if (renderer) {
+        const ldTitle = statusBadge.querySelector(".ld-title");
+        const ldPct = statusBadge.querySelector(".ld-pct");
+        const ldBar = statusBadge.querySelector(".ld-bar");
+        const ldSub = statusBadge.querySelector(".ld-sub");
+        const fallbackTotal = Math.max(1024, (meta.stats?.size_kb || 1500) * 1024);
+
         loader.load(
           meta.glb + "?t=" + Date.now(),
           (gltf) => {
-            statusBadge.remove();
+            if (ldBar) ldBar.style.width = "100%";
+            if (ldPct) ldPct.textContent = "100%";
+            if (ldTitle) ldTitle.textContent = "渲染就绪";
+            statusBadge.style.opacity = "0";
+            setTimeout(() => statusBadge.remove(), 280);
+
             const root = gltf.scene;
             enhancePbrMeshes(root);
             scene.add(root);
@@ -729,10 +757,21 @@
             controls.saveState();
             setWireframe(root, globalWireframe);
           },
-          undefined,
+          (xhr) => {
+            const total = (xhr.lengthComputable && xhr.total > 0) ? xhr.total : fallbackTotal;
+            const pct = Math.min(99, Math.max(4, Math.round((xhr.loaded / total) * 100)));
+            const loadedMb = (xhr.loaded / (1024 * 1024)).toFixed(2);
+            const totalMb = (total / (1024 * 1024)).toFixed(2);
+            if (ldBar) ldBar.style.width = pct + "%";
+            if (ldPct) ldPct.textContent = pct + "%";
+            if (ldSub) {
+              ldSub.textContent = pct >= 99 ? "正在解析 PBR 贴图与网格..." : `${loadedMb} / ${totalMb} MB`;
+            }
+          },
           () => {
-            statusBadge.style.color = "#fca5a5";
-            statusBadge.textContent = "模型加载失败或浏览器内存不足";
+            if (ldTitle) { ldTitle.textContent = "加载失败"; ldTitle.style.color = "#f87171"; }
+            if (ldBar) { ldBar.style.background = "#ef4444"; }
+            if (ldSub) { ldSub.textContent = "模型下载中断或浏览器内存不足"; ldSub.style.color = "#fca5a5"; }
           }
         );
       }
