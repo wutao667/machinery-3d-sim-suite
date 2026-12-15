@@ -73,10 +73,57 @@ PIP_SNIPPET = """    <!-- Real-time Resource Download Progress Tracker (hooks be
     </div>
     <script>
       (function () {
+        // 1. Cap HiDPI devicePixelRatio at 1.25 to prevent 2.5K/4K integrated GPU WebGL2 VRAM exhaustion on reload
+        try {
+          const origDpr = window.devicePixelRatio || 1;
+          if (origDpr > 1.25) {
+            Object.defineProperty(window, "devicePixelRatio", {
+              get: () => 1.25,
+              configurable: true,
+            });
+          }
+        } catch (_) {}
+
         const hud = document.getElementById("site-loading-hud");
         const bar = document.getElementById("site-loading-bar");
         const pctEl = document.getElementById("site-loading-pct");
         const subEl = document.getElementById("site-loading-sub");
+
+        function showWebglAlert(title, detail) {
+          if (!hud) return;
+          hud.style.display = "block";
+          hud.style.opacity = "1";
+          hud.style.pointerEvents = "auto";
+          hud.style.borderColor = "rgba(248, 113, 113, 0.7)";
+          hud.innerHTML =
+            '<div style="font-size:14px;font-weight:700;color:#f87171;margin-bottom:8px;">' + title + '</div>' +
+            '<div style="font-size:12px;color:#cbd5e1;line-height:1.55;margin-bottom:12px;">' + detail + '</div>' +
+            '<button onclick="location.reload()" style="background:#0284c7;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;">重新加载页面</button>';
+        }
+
+        // 2. Pre-flight WebGL2 availability check + runtime webglcontextlost listener
+        try {
+          const probe = document.createElement("canvas");
+          const gl2 = probe.getContext("webgl2");
+          if (!gl2) {
+            showWebglAlert(
+              "当前浏览器已禁用或临时锁定 WebGL2",
+              "3D 物理画布需要 WebGL2 支持。请彻底退出并重启浏览器（任务栏后台进程一并退出），或在 chrome://settings/system 中开启「使用图形加速功能」后重试。"
+            );
+            return;
+          }
+          gl2.getExtension("WEBGL_lose_context")?.loseContext();
+        } catch (_) {}
+
+        const mainCanvas = document.getElementById("canvas");
+        if (mainCanvas) {
+          mainCanvas.addEventListener("webglcontextlost", () => {
+            showWebglAlert(
+              "GPU 3D 渲染上下文已断开 (WebGL Context Lost)",
+              "显卡驱动或浏览器回收了当前 WebGL2 上下文。点击下方按钮刷新恢复，如仍黑屏请彻底重启浏览器。"
+            );
+          }, false);
+        }
 
         let progress = 5;
         let wasmDone = false;
