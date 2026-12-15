@@ -49,7 +49,121 @@ WHEEL_SNIPPET = """      // Invert mouse wheel zoom direction (scroll up = zoom 
 
       // Clipboard paste: stop Ctrl+V / Cmd+V before SDL2 so the browser fires"""
 
-PIP_SNIPPET = """    <script async src="web_client.js"></script>
+PIP_SNIPPET = """    <!-- Real-time Resource Download Progress Tracker (hooks before async web_client.js) -->
+    <div id="site-loading-hud" style="
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(13, 19, 32, 0.94); border: 1px solid rgba(56, 189, 248, 0.50);
+      border-radius: 16px; padding: 20px 26px; z-index: 9995; text-align: left;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      color: #e2e8f0; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.72); backdrop-filter: blur(10px);
+      pointer-events: none; width: min(360px, 88vw); transition: opacity 0.35s ease;
+    ">
+      <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px;">
+        <span style="font-size: 14px; font-weight: 700; color: #f8fafc;">正在加载 MuJoCo 3D 工地</span>
+        <span id="site-loading-pct" style="font-size: 15px; font-weight: 800; color: #38bdf8; font-variant-numeric: tabular-nums;">5%</span>
+      </div>
+      <div style="width:100%; height:8px; background:rgba(148,163,184,0.18); border-radius:999px; overflow:hidden;">
+        <div id="site-loading-bar" style="
+          width: 5%; height: 100%; border-radius: 999px;
+          background: linear-gradient(90deg, #0284c7, #38bdf8, #f59e0b);
+          transition: width 0.22s ease-out;
+        "></div>
+      </div>
+      <div id="site-loading-sub" style="font-size: 12px; color: #94a3b8; margin-top: 9px;">① 正在下载 WebAssembly 渲染引擎...</div>
+    </div>
+    <script>
+      (function () {
+        const hud = document.getElementById("site-loading-hud");
+        const bar = document.getElementById("site-loading-bar");
+        const pctEl = document.getElementById("site-loading-pct");
+        const subEl = document.getElementById("site-loading-sub");
+
+        let progress = 5;
+        let wasmDone = false;
+        let assetsDone = 0;
+        const ASSETS_TOTAL = 29;
+        let modelStarted = false;
+        let modelDone = false;
+        let finished = false;
+
+        function setProgress(val, text) {
+          if (finished) return;
+          if (val > progress) progress = Math.min(99, val);
+          bar.style.width = Math.round(progress) + "%";
+          pctEl.textContent = Math.round(progress) + "%";
+          if (text) subEl.textContent = text;
+        }
+
+        function finishLoading() {
+          if (finished) return;
+          finished = true;
+          bar.style.width = "100%";
+          pctEl.textContent = "100%";
+          subEl.textContent = "加载完成，正在进入工地...";
+          setTimeout(() => {
+            if (hud) {
+              hud.style.opacity = "0";
+              setTimeout(() => { hud.style.display = "none"; }, 360);
+            }
+          }, 250);
+        }
+
+        // Smooth creeping progress during large single-file downloads (WASM & /model)
+        const creepTimer = setInterval(() => {
+          if (finished) { clearInterval(creepTimer); return; }
+          if (!wasmDone && progress < 34) {
+            setProgress(progress + 1.2);
+          } else if (modelStarted && !modelDone && progress < 94) {
+            setProgress(progress + 1.5);
+          }
+          const c = document.getElementById("canvas");
+          if (modelDone && c && c.width > 300 && c.height > 150) {
+            finishLoading();
+            clearInterval(creepTimer);
+          }
+        }, 350);
+
+        // Transparent fetch observer (never alters or consumes response streams!)
+        const origFetch = window.fetch.bind(window);
+        window.fetch = function (input, init) {
+          const url = typeof input === "string" ? input : (input && input.url) || "";
+          if (url.includes("web_client.wasm")) {
+            setProgress(12, "① 正在下载 WebAssembly 渲染引擎...");
+          } else if (url.includes("/model") && url.includes("offset_bytes")) {
+            modelStarted = true;
+            setProgress(76, "③ 正在下载 3D 工地与机械物理模型...");
+          }
+          const p = origFetch(input, init);
+          p.then(() => {
+            if (url.includes("web_client.wasm")) {
+              wasmDone = true;
+              setProgress(38, "② 正在加载渲染着色器与材质 (0 / " + ASSETS_TOTAL + ")...");
+            } else if (url.includes("assets/")) {
+              wasmDone = true;
+              assetsDone = Math.min(ASSETS_TOTAL, assetsDone + 1);
+              const pVal = 38 + (assetsDone / ASSETS_TOTAL) * 36;
+              setProgress(pVal, "② 正在加载渲染着色器与材质 (" + assetsDone + " / " + ASSETS_TOTAL + ")...");
+            } else if (url.includes("/model") && url.includes("offset_bytes")) {
+              modelDone = true;
+              setProgress(96, "④ 正在初始化 3D 物理场景...");
+            }
+          }).catch(() => {});
+          return p;
+        };
+
+        // Safety fallback: if cached model loads before fetch hook catches /model
+        const fallbackTimer = setInterval(() => {
+          if (finished) { clearInterval(fallbackTimer); return; }
+          const c = document.getElementById("canvas");
+          if (c && c.width > 300 && c.height > 150 && (modelDone || assetsDone >= ASSETS_TOTAL)) {
+            setTimeout(finishLoading, 600);
+            clearInterval(fallbackTimer);
+          }
+        }, 500);
+      })();
+    </script>
+
+    <script async src="web_client.js"></script>
 
     <!-- Draggable Picture-in-Picture (PiP) Cab Camera Window -->
     <div id="cab-pip" style="
@@ -76,19 +190,6 @@ PIP_SNIPPET = """    <script async src="web_client.js"></script>
         <img id="cab-pip-img" src="" alt="Cab Camera"
              style="width: 100%; height: 100%; object-fit: cover; display: block;" />
       </div>
-    </div>
-
-    <!-- Centered WAN Loading Progress Overlay (auto-hides once 3D canvas starts rendering) -->
-    <div id="site-loading-hud" style="
-      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.45);
-      border-radius: 14px; padding: 18px 26px; z-index: 9990; text-align: center;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-      color: #e2e8f0; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65); backdrop-filter: blur(8px);
-      pointer-events: none; min-width: 280px;
-    ">
-      <div style="font-size: 14px; font-weight: 700; color: #38bdf8;">正在加载 MuJoCo 3D 工地引擎...</div>
-      <div id="site-loading-sub" style="font-size: 12px; color: #94a3b8; margin-top: 6px;">首次加载需下载 WebAssembly 与 3D 模型，请稍候</div>
     </div>
 
     <!-- Draggable Picture-in-Picture (PiP) Roof Forward Radar / LiDAR Window -->
@@ -205,16 +306,6 @@ PIP_SNIPPET = """    <script async src="web_client.js"></script>
         radarToggle.addEventListener("click", () => {
           setRadarStream(radarBody.style.display !== "none");
         });
-
-        // Auto-hide centered loading overlay once SDL2/WebGL initializes canvas dimensions
-        const loadHud = document.getElementById("site-loading-hud");
-        const loadTimer = setInterval(() => {
-          const c = document.getElementById("canvas");
-          if (c && c.width > 300 && c.height > 150) {
-            if (loadHud) loadHud.style.display = "none";
-            clearInterval(loadTimer);
-          }
-        }, 400);
 
         const cabBtns = document.querySelectorAll(".cab-cam-btn");
         cabBtns.forEach((btn) => btn.addEventListener("click", (e) => {
