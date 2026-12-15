@@ -289,6 +289,39 @@ class SimPlugin(plugin.SimPlugin):
       self._set_act(model, data, f"{prefix}blade_lift_act", math.radians(aux1_deg))
       self._set_act(model, data, f"{prefix}blade_tilt_act", 0.0)
       self._set_act(model, data, f"{prefix}ripper_lift_act", math.radians(aux2_deg))
+    elif mid == "haul_truck_101":
+      omega = max(-6.0, min(6.0, speed_mps / 1.88))
+      self._set_act(model, data, f"{prefix}drive_rl", omega)
+      self._set_act(model, data, f"{prefix}drive_rr", omega)
+      self._set_act(model, data, f"{prefix}steer_l", steer_or_turn * 0.52)
+      self._set_act(model, data, f"{prefix}steer_r", steer_or_turn * 0.52)
+      self._set_act(model, data, f"{prefix}hoist_act", max(0.0, math.radians(aux1_deg)))
+    elif mid == "komatsu_gd825a":
+      omega = max(-12.0, min(12.0, speed_mps / 0.81))
+      for wn in ("drive_ml", "drive_mr", "drive_rl", "drive_rr"):
+        self._set_act(model, data, f"{prefix}{wn}", omega)
+      self._set_act(model, data, f"{prefix}steer_l", steer_or_turn * 0.60)
+      self._set_act(model, data, f"{prefix}steer_r", steer_or_turn * 0.60)
+      self._set_act(model, data, f"{prefix}blade_act", aux1_deg * 0.01)
+      self._set_act(model, data, f"{prefix}ripper_act", math.radians(aux2_deg))
+    elif mid == "sunward_swe215erc":
+      v_lin = max(-2.5, min(2.5, speed_mps))
+      v_diff = max(-1.0, min(1.0, steer_or_turn)) * 1.6
+      w_l = (v_lin - v_diff) / 0.34
+      w_r = (v_lin + v_diff) / 0.34
+      for i in range(3):
+        self._set_act(model, data, f"{prefix}drive_l{i}", w_l)
+        self._set_act(model, data, f"{prefix}drive_r{i}", w_r)
+      self._set_act(model, data, f"{prefix}boom_act", math.radians(aux1_deg))
+      self._set_act(model, data, f"{prefix}slew_act", math.radians(aux2_deg * 2.5))
+    elif mid == "sany_stc250":
+      omega = max(-14.0, min(14.0, speed_mps / 0.55))
+      for wn in ("drive_ml", "drive_mr", "drive_rl", "drive_rr"):
+        self._set_act(model, data, f"{prefix}{wn}", omega)
+      self._set_act(model, data, f"{prefix}steer_l", steer_or_turn * 0.55)
+      self._set_act(model, data, f"{prefix}steer_r", steer_or_turn * 0.55)
+      self._set_act(model, data, f"{prefix}luff_act", max(0.0, math.radians(aux1_deg * 1.5)))
+      self._set_act(model, data, f"{prefix}slew_act", math.radians(aux2_deg * 2.5))
     else:
       # SANY SW956E or generic articulated wheel loader
       omega = max(-12.0, min(12.0, speed_mps / WHEEL_RADIUS_LOADER))

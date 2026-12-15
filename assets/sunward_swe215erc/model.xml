@@ -1,0 +1,93 @@
+<mujoco model="sunward_swe215erc">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+  <default>
+    <default class="sunward_swe215erc">
+      <joint damping="45" armature="8.0"/>
+      <default class="visual">
+        <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+      </default>
+      <default class="collision">
+        <geom group="3" contype="1" conaffinity="1" condim="4"
+              friction="0.85 0.02 0.01" solref="0.015 1" solimp="0.9 0.95 0.002"
+              rgba="0.25 0.70 0.35 0.40"/>
+      </default>
+      <default class="track_roller">
+        <geom group="3" type="cylinder" contype="1" conaffinity="1" condim="4"
+              friction="1.05 0.03 0.01" solref="0.015 1" solimp="0.9 0.95 0.002"
+              rgba="0.90 0.80 0.15 0.45"/>
+      </default>
+    </default>
+  </default>
+  <asset>
+    <texture name="under_col" type="2d" file="undercarriage_basecolor.png" colorspace="sRGB"/>
+    <texture name="under_rgh" type="2d" file="undercarriage_roughness.png" colorspace="linear"/>
+    <texture name="house_col" type="2d" file="upper_house_basecolor.png" colorspace="sRGB"/>
+    <texture name="house_rgh" type="2d" file="upper_house_roughness.png" colorspace="linear"/>
+    <texture name="arm_col" type="2d" file="boom_arm_bucket_basecolor.png" colorspace="sRGB"/>
+    <texture name="arm_rgh" type="2d" file="boom_arm_bucket_roughness.png" colorspace="linear"/>
+    <material name="exc_under_mat" rgba="1 1 1 1" metallic="0.28" roughness="1.0">
+      <layer texture="under_col" role="rgb"/><layer texture="under_rgh" role="roughness"/>
+    </material>
+    <material name="exc_house_mat" rgba="1 1 1 1" metallic="0.20" roughness="1.0">
+      <layer texture="house_col" role="rgb"/><layer texture="house_rgh" role="roughness"/>
+    </material>
+    <material name="exc_arm_mat" rgba="1 1 1 1" metallic="0.24" roughness="1.0">
+      <layer texture="arm_col" role="rgb"/><layer texture="arm_rgh" role="roughness"/>
+    </material>
+    <mesh name="under_vis" file="undercarriage_vis.obj" inertia="shell"/>
+    <mesh name="house_vis" file="upper_house_vis.obj" inertia="shell"/>
+    <mesh name="arm_vis" file="boom_arm_bucket_vis.obj" inertia="shell"/>
+  </asset>
+  <worldbody>
+    <body name="sunward_swe215erc" childclass="sunward_swe215erc">
+      <geom name="under_visual" class="visual" mesh="under_vis" material="exc_under_mat"/>
+      <geom name="carbody_col" class="collision" type="box" pos="0 0 0.56" size="1.5 1.15 0.28" mass="5800"/>
+
+      <!-- 6 Differential Track Rollers (3 Left, 3 Right) -->
+      <body name="trk_l0" pos="-1.5 1.18 0.34"><joint name="trk_l0_spin" type="hinge" axis="0 1 0"/><geom class="track_roller" euler="1.5707963 0 0" size="0.34 0.28" mass="650"/></body>
+      <body name="trk_l1" pos="0.0 1.18 0.34"><joint name="trk_l1_spin" type="hinge" axis="0 1 0"/><geom class="track_roller" euler="1.5707963 0 0" size="0.34 0.28" mass="650"/></body>
+      <body name="trk_l2" pos="1.5 1.18 0.34"><joint name="trk_l2_spin" type="hinge" axis="0 1 0"/><geom class="track_roller" euler="1.5707963 0 0" size="0.34 0.28" mass="650"/></body>
+      <body name="trk_r0" pos="-1.5 -1.18 0.34"><joint name="trk_r0_spin" type="hinge" axis="0 1 0"/><geom class="track_roller" euler="1.5707963 0 0" size="0.34 0.28" mass="650"/></body>
+      <body name="trk_r1" pos="0.0 -1.18 0.34"><joint name="trk_r1_spin" type="hinge" axis="0 1 0"/><geom class="track_roller" euler="1.5707963 0 0" size="0.34 0.28" mass="650"/></body>
+      <body name="trk_r2" pos="1.5 -1.18 0.34"><joint name="trk_r2_spin" type="hinge" axis="0 1 0"/><geom class="track_roller" euler="1.5707963 0 0" size="0.34 0.28" mass="650"/></body>
+
+      <!-- 360-deg Slewing Upper House -->
+      <body name="upper_house" pos="0 0 0">
+        <joint name="house_slew" type="hinge" pos="0 0 0.90" axis="0 0 1" damping="28000" armature="1200"/>
+        <geom name="house_visual" class="visual" mesh="house_vis" material="exc_house_mat"/>
+        <geom name="house_col" class="collision" type="box" pos="-0.6 0 1.85" size="1.8 1.28 0.72" mass="9500"/>
+        <site name="imu_site" group="4" type="box" pos="0 0 1.5" size="0.1 0.1 0.08"/>
+        <camera name="cab_driver" pos="1.32 0.76 2.42" xyaxes="0 -1 0 0.18 0 0.984" fovy="72"/>
+        <camera name="roof_lidar" pos="0.72 0.76 3.18" xyaxes="0 -1 0 0.15 0 0.988" fovy="74"/>
+        <camera name="rear_rgb" pos="-3.22 0.0 2.10" xyaxes="0 1 0 -0.22 0 0.975" fovy="72"/>
+
+        <!-- Articulated Boom + Stick + Bucket Assembly -->
+        <body name="boom_arm_bucket" pos="0 0 0">
+          <joint name="boom_pitch" type="hinge" pos="0.35 -0.12 1.62" axis="0 -1 0" range="-0.45 0.55" damping="45000" armature="1500"/>
+          <geom name="arm_visual" class="visual" mesh="arm_vis" material="exc_arm_mat"/>
+          <geom name="bucket_col" class="collision" type="box" pos="5.25 -0.12 0.78" size="0.65 0.55 0.58" mass="3200"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <contact>
+    <exclude name="ex_l0" body1="sunward_swe215erc" body2="trk_l0"/>
+    <exclude name="ex_l1" body1="sunward_swe215erc" body2="trk_l1"/>
+    <exclude name="ex_l2" body1="sunward_swe215erc" body2="trk_l2"/>
+    <exclude name="ex_r0" body1="sunward_swe215erc" body2="trk_r0"/>
+    <exclude name="ex_r1" body1="sunward_swe215erc" body2="trk_r1"/>
+    <exclude name="ex_r2" body1="sunward_swe215erc" body2="trk_r2"/>
+    <exclude name="ex_uh" body1="sunward_swe215erc" body2="upper_house"/>
+    <exclude name="ex_ar" body1="upper_house" body2="boom_arm_bucket"/>
+  </contact>
+  <actuator>
+    <velocity name="drive_l0" joint="trk_l0_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
+    <velocity name="drive_l1" joint="trk_l1_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
+    <velocity name="drive_l2" joint="trk_l2_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
+    <velocity name="drive_r0" joint="trk_r0_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
+    <velocity name="drive_r1" joint="trk_r1_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
+    <velocity name="drive_r2" joint="trk_r2_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
+    <position name="slew_act" joint="house_slew" kp="450000" kv="55000" forcerange="-220000 220000" ctrlrange="-3.14 3.14"/>
+    <position name="boom_act" joint="boom_pitch" kp="950000" kv="95000" forcerange="-420000 420000" ctrlrange="-0.45 0.55"/>
+  </actuator>
+</mujoco>

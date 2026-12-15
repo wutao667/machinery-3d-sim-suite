@@ -6,3 +6,4 @@ Thumbs.db
 construction_site/fleet.json
 construction_site/scene.xml
 *.blend1
+assets/*/baked_pbr/

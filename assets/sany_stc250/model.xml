@@ -1,0 +1,102 @@
+<mujoco model="sany_stc250">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+  <default>
+    <default class="sany_stc250">
+      <joint damping="35" armature="6.0"/>
+      <default class="visual">
+        <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+      </default>
+      <default class="collision">
+        <geom group="3" contype="1" conaffinity="1" condim="4"
+              friction="0.85 0.02 0.01" solref="0.015 1" solimp="0.9 0.95 0.002"
+              rgba="0.25 0.70 0.35 0.40"/>
+      </default>
+      <default class="tire_col">
+        <geom group="3" type="cylinder" contype="1" conaffinity="1" condim="4"
+              friction="0.98 0.03 0.01" solref="0.015 1" solimp="0.9 0.95 0.002"
+              rgba="0.90 0.80 0.15 0.45"/>
+      </default>
+    </default>
+  </default>
+  <asset>
+    <texture name="car_col" type="2d" file="carrier_basecolor.png" colorspace="sRGB"/>
+    <texture name="car_rgh" type="2d" file="carrier_roughness.png" colorspace="linear"/>
+    <texture name="tur_col" type="2d" file="turret_basecolor.png" colorspace="sRGB"/>
+    <texture name="tur_rgh" type="2d" file="turret_roughness.png" colorspace="linear"/>
+    <texture name="bm_col" type="2d" file="boom_and_jib_basecolor.png" colorspace="sRGB"/>
+    <texture name="bm_rgh" type="2d" file="boom_and_jib_roughness.png" colorspace="linear"/>
+    <material name="crane_car_mat" rgba="1 1 1 1" metallic="0.24" roughness="1.0">
+      <layer texture="car_col" role="rgb"/><layer texture="car_rgh" role="roughness"/>
+    </material>
+    <material name="crane_tur_mat" rgba="1 1 1 1" metallic="0.24" roughness="1.0">
+      <layer texture="tur_col" role="rgb"/><layer texture="tur_rgh" role="roughness"/>
+    </material>
+    <material name="crane_bm_mat" rgba="1 1 1 1" metallic="0.24" roughness="1.0">
+      <layer texture="bm_col" role="rgb"/><layer texture="bm_rgh" role="roughness"/>
+    </material>
+    <mesh name="car_vis" file="carrier_vis.obj" inertia="shell"/>
+    <mesh name="tur_vis" file="turret_vis.obj" inertia="shell"/>
+    <mesh name="bm_vis" file="boom_and_jib_vis.obj" inertia="shell"/>
+  </asset>
+  <worldbody>
+    <body name="sany_stc250" childclass="sany_stc250">
+      <geom name="carrier_visual" class="visual" mesh="car_vis" material="crane_car_mat"/>
+      <geom name="deck_col" class="collision" type="box" pos="-0.65 0 1.12" size="4.4 1.24 0.38" mass="14500"/>
+      <geom name="cab_col" class="collision" type="box" pos="4.75 0 1.65" size="0.98 1.22 0.78" mass="2500"/>
+
+      <site name="imu_site" group="4" type="box" pos="0 0 1.3" size="0.1 0.1 0.08"/>
+      <camera name="cab_driver" pos="5.58 0.55 2.08" xyaxes="0 -1 0 0.15 0 0.988" fovy="72"/>
+      <camera name="roof_lidar" pos="5.10 0.0 2.55" xyaxes="0 -1 0 0.14 0 0.990" fovy="74"/>
+      <camera name="rear_rgb" pos="-5.48 0.0 1.45" xyaxes="0 1 0 -0.22 0 0.975" fovy="72"/>
+
+      <body name="w_fl" pos="3.20 1.12 0.55">
+        <joint name="steer_fl" type="hinge" axis="0 0 1" range="-0.60 0.60" damping="18000" armature="400"/>
+        <joint name="spin_fl" type="hinge" axis="0 1 0" damping="20" armature="10"/>
+        <geom class="tire_col" euler="1.5707963 0 0" size="0.55 0.17" mass="450"/>
+      </body>
+      <body name="w_fr" pos="3.20 -1.12 0.55">
+        <joint name="steer_fr" type="hinge" axis="0 0 1" range="-0.60 0.60" damping="18000" armature="400"/>
+        <joint name="spin_fr" type="hinge" axis="0 1 0" damping="20" armature="10"/>
+        <geom class="tire_col" euler="1.5707963 0 0" size="0.55 0.17" mass="450"/>
+      </body>
+      <body name="w_ml" pos="-1.65 1.02 0.55"><joint name="spin_ml" type="hinge" axis="0 1 0"/><geom class="tire_col" euler="1.5707963 0 0" size="0.55 0.30" mass="750"/></body>
+      <body name="w_mr" pos="-1.65 -1.02 0.55"><joint name="spin_mr" type="hinge" axis="0 1 0"/><geom class="tire_col" euler="1.5707963 0 0" size="0.55 0.30" mass="750"/></body>
+      <body name="w_rl" pos="-3.05 1.02 0.55"><joint name="spin_rl" type="hinge" axis="0 1 0"/><geom class="tire_col" euler="1.5707963 0 0" size="0.55 0.30" mass="750"/></body>
+      <body name="w_rr" pos="-3.05 -1.02 0.55"><joint name="spin_rr" type="hinge" axis="0 1 0"/><geom class="tire_col" euler="1.5707963 0 0" size="0.55 0.30" mass="750"/></body>
+
+      <!-- 360-deg Slewing Crane Turret -->
+      <body name="turret" pos="0 0 0">
+        <joint name="turret_slew" type="hinge" pos="-2.20 0 1.60" axis="0 0 1" damping="45000" armature="1800"/>
+        <geom name="turret_visual" class="visual" mesh="tur_vis" material="crane_tur_mat"/>
+        <geom name="cw_col" class="collision" type="box" pos="-4.85 0 2.32" size="0.58 1.24 0.42" mass="6800"/>
+
+        <!-- Luffing 5-Section Telescopic Main Boom -->
+        <body name="boom_and_jib" pos="0 0 0">
+          <joint name="boom_luff" type="hinge" pos="-3.45 0 2.90" axis="0 -1 0" range="0.0 1.25" damping="80000" armature="2500"/>
+          <geom name="boom_visual" class="visual" mesh="bm_vis" material="crane_bm_mat"/>
+          <geom name="boom_col" class="collision" type="box" pos="1.55 0 2.98" size="4.9 0.35 0.38" mass="6500"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <contact>
+    <exclude name="ex_fl" body1="sany_stc250" body2="w_fl"/>
+    <exclude name="ex_fr" body1="sany_stc250" body2="w_fr"/>
+    <exclude name="ex_ml" body1="sany_stc250" body2="w_ml"/>
+    <exclude name="ex_mr" body1="sany_stc250" body2="w_mr"/>
+    <exclude name="ex_rl" body1="sany_stc250" body2="w_rl"/>
+    <exclude name="ex_rr" body1="sany_stc250" body2="w_rr"/>
+    <exclude name="ex_tu" body1="sany_stc250" body2="turret"/>
+    <exclude name="ex_bm" body1="turret" body2="boom_and_jib"/>
+  </contact>
+  <actuator>
+    <velocity name="drive_ml" joint="spin_ml" kv="15000" forcerange="-55000 55000" ctrlrange="-18 18"/>
+    <velocity name="drive_mr" joint="spin_mr" kv="15000" forcerange="-55000 55000" ctrlrange="-18 18"/>
+    <velocity name="drive_rl" joint="spin_rl" kv="15000" forcerange="-55000 55000" ctrlrange="-18 18"/>
+    <velocity name="drive_rr" joint="spin_rr" kv="15000" forcerange="-55000 55000" ctrlrange="-18 18"/>
+    <position name="steer_l" joint="steer_fl" kp="350000" kv="35000" forcerange="-180000 180000" ctrlrange="-0.60 0.60"/>
+    <position name="steer_r" joint="steer_fr" kp="350000" kv="35000" forcerange="-180000 180000" ctrlrange="-0.60 0.60"/>
+    <position name="slew_act" joint="turret_slew" kp="650000" kv="85000" forcerange="-350000 350000" ctrlrange="-3.14 3.14"/>
+    <position name="luff_act" joint="boom_luff" kp="2500000" kv="250000" forcerange="-1400000 1400000" ctrlrange="0.0 1.25"/>
+  </actuator>
+</mujoco>

@@ -1,0 +1,112 @@
+<mujoco model="komatsu_gd825a">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+  <default>
+    <default class="komatsu_gd825a">
+      <joint damping="35" armature="5.0"/>
+      <default class="visual">
+        <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+      </default>
+      <default class="collision">
+        <geom group="3" contype="1" conaffinity="1" condim="4"
+              friction="0.82 0.02 0.01" solref="0.015 1" solimp="0.9 0.95 0.002"
+              rgba="0.25 0.70 0.35 0.40"/>
+      </default>
+      <default class="tire_col">
+        <geom group="3" type="cylinder" contype="1" conaffinity="1" condim="4"
+              friction="0.98 0.03 0.01" solref="0.015 1" solimp="0.9 0.95 0.002"
+              rgba="0.90 0.80 0.15 0.45"/>
+      </default>
+    </default>
+  </default>
+  <asset>
+    <texture name="chassis_col" type="2d" file="chassis_basecolor.png" colorspace="sRGB"/>
+    <texture name="chassis_rgh" type="2d" file="chassis_roughness.png" colorspace="linear"/>
+    <texture name="blade_col" type="2d" file="blade_assembly_basecolor.png" colorspace="sRGB"/>
+    <texture name="blade_rgh" type="2d" file="blade_assembly_roughness.png" colorspace="linear"/>
+    <texture name="ripper_col" type="2d" file="rear_ripper_basecolor.png" colorspace="sRGB"/>
+    <texture name="ripper_rgh" type="2d" file="rear_ripper_roughness.png" colorspace="linear"/>
+    <material name="gd_chassis_mat" rgba="1 1 1 1" metallic="0.22" roughness="1.0">
+      <layer texture="chassis_col" role="rgb"/><layer texture="chassis_rgh" role="roughness"/>
+    </material>
+    <material name="gd_blade_mat" rgba="1 1 1 1" metallic="0.28" roughness="1.0">
+      <layer texture="blade_col" role="rgb"/><layer texture="blade_rgh" role="roughness"/>
+    </material>
+    <material name="gd_ripper_mat" rgba="1 1 1 1" metallic="0.22" roughness="1.0">
+      <layer texture="ripper_col" role="rgb"/><layer texture="ripper_rgh" role="roughness"/>
+    </material>
+    <mesh name="chassis_vis" file="chassis_vis.obj" inertia="shell"/>
+    <mesh name="blade_vis" file="blade_assembly_vis.obj" inertia="shell"/>
+    <mesh name="ripper_vis" file="rear_ripper_vis.obj" inertia="shell"/>
+  </asset>
+  <worldbody>
+    <body name="komatsu_gd825a" childclass="komatsu_gd825a">
+      <geom name="chassis_visual" class="visual" mesh="chassis_vis" material="gd_chassis_mat"/>
+      <geom name="engine_col" class="collision" type="box" pos="-2.4 0 1.85" size="1.9 0.85 0.85" mass="12500"/>
+      <geom name="cab_col" class="collision" type="box" pos="-0.35 0 2.45" size="0.9 0.78 0.90" mass="2200"/>
+      <geom name="spine_col" class="collision" type="box" pos="2.2 0 1.65" size="2.1 0.35 0.35" mass="3200"/>
+
+      <site name="imu_site" group="4" type="box" pos="-0.4 0 1.6" size="0.1 0.1 0.08"/>
+      <camera name="cab_driver" pos="0.38 0.0 2.65" xyaxes="0 -1 0 0.22 0 0.975" fovy="72"/>
+      <camera name="roof_lidar" pos="0.15 0.0 3.55" xyaxes="0 -1 0 0.18 0 0.984" fovy="72"/>
+      <camera name="rear_rgb" pos="-4.35 0.0 2.35" xyaxes="0 1 0 -0.25 0 0.968" fovy="72"/>
+
+      <body name="w_fl" pos="3.95 1.32 0.81">
+        <joint name="steer_fl" type="hinge" axis="0 0 1" range="-0.65 0.65" damping="18000" armature="400"/>
+        <joint name="spin_fl" type="hinge" axis="0 1 0" damping="20" armature="10"/>
+        <geom name="w_fl_col" class="tire_col" euler="1.5707963 0 0" size="0.81 0.30" mass="750"/>
+      </body>
+      <body name="w_fr" pos="3.95 -1.32 0.81">
+        <joint name="steer_fr" type="hinge" axis="0 0 1" range="-0.65 0.65" damping="18000" armature="400"/>
+        <joint name="spin_fr" type="hinge" axis="0 1 0" damping="20" armature="10"/>
+        <geom name="w_fr_col" class="tire_col" euler="1.5707963 0 0" size="0.81 0.30" mass="750"/>
+      </body>
+      <body name="w_ml" pos="-1.75 1.35 0.81">
+        <joint name="spin_ml" type="hinge" axis="0 1 0" damping="25" armature="12"/>
+        <geom name="w_ml_col" class="tire_col" euler="1.5707963 0 0" size="0.81 0.30" mass="800"/>
+      </body>
+      <body name="w_mr" pos="-1.75 -1.35 0.81">
+        <joint name="spin_mr" type="hinge" axis="0 1 0" damping="25" armature="12"/>
+        <geom name="w_mr_col" class="tire_col" euler="1.5707963 0 0" size="0.81 0.30" mass="800"/>
+      </body>
+      <body name="w_rl" pos="-3.45 1.35 0.81">
+        <joint name="spin_rl" type="hinge" axis="0 1 0" damping="25" armature="12"/>
+        <geom name="w_rl_col" class="tire_col" euler="1.5707963 0 0" size="0.81 0.30" mass="800"/>
+      </body>
+      <body name="w_rr" pos="-3.45 -1.35 0.81">
+        <joint name="spin_rr" type="hinge" axis="0 1 0" damping="25" armature="12"/>
+        <geom name="w_rr_col" class="tire_col" euler="1.5707963 0 0" size="0.81 0.30" mass="800"/>
+      </body>
+
+      <body name="blade_assembly" pos="0 0 0">
+        <joint name="blade_lift" type="slide" axis="0 0 1" range="-0.15 0.45" damping="45000" armature="600"/>
+        <geom name="blade_visual" class="visual" mesh="blade_vis" material="gd_blade_mat"/>
+        <geom name="blade_col" class="collision" type="box" pos="1.25 0 0.42" size="0.22 2.40 0.34" mass="2200"/>
+      </body>
+      <body name="rear_ripper" pos="0 0 0">
+        <joint name="ripper_lift" type="hinge" pos="-4.20 0 1.05" axis="0 -1 0" range="-0.35 0.25" damping="35000" armature="500"/>
+        <geom name="ripper_visual" class="visual" mesh="ripper_vis" material="gd_ripper_mat"/>
+        <geom name="ripper_col" class="collision" type="box" pos="-5.55 0 0.85" size="0.35 1.35 0.25" mass="1800"/>
+      </body>
+    </body>
+  </worldbody>
+  <contact>
+    <exclude name="ex_fl" body1="komatsu_gd825a" body2="w_fl"/>
+    <exclude name="ex_fr" body1="komatsu_gd825a" body2="w_fr"/>
+    <exclude name="ex_ml" body1="komatsu_gd825a" body2="w_ml"/>
+    <exclude name="ex_mr" body1="komatsu_gd825a" body2="w_mr"/>
+    <exclude name="ex_rl" body1="komatsu_gd825a" body2="w_rl"/>
+    <exclude name="ex_rr" body1="komatsu_gd825a" body2="w_rr"/>
+    <exclude name="ex_bl" body1="komatsu_gd825a" body2="blade_assembly"/>
+    <exclude name="ex_rp" body1="komatsu_gd825a" body2="rear_ripper"/>
+  </contact>
+  <actuator>
+    <velocity name="drive_ml" joint="spin_ml" kv="12000" forcerange="-48000 48000" ctrlrange="-14 14"/>
+    <velocity name="drive_mr" joint="spin_mr" kv="12000" forcerange="-48000 48000" ctrlrange="-14 14"/>
+    <velocity name="drive_rl" joint="spin_rl" kv="12000" forcerange="-48000 48000" ctrlrange="-14 14"/>
+    <velocity name="drive_rr" joint="spin_rr" kv="12000" forcerange="-48000 48000" ctrlrange="-14 14"/>
+    <position name="steer_l" joint="steer_fl" kp="350000" kv="35000" forcerange="-180000 180000" ctrlrange="-0.65 0.65"/>
+    <position name="steer_r" joint="steer_fr" kp="350000" kv="35000" forcerange="-180000 180000" ctrlrange="-0.65 0.65"/>
+    <position name="blade_act" joint="blade_lift" kp="650000" kv="65000" forcerange="-280000 280000" ctrlrange="-0.15 0.45"/>
+    <position name="ripper_act" joint="ripper_lift" kp="480000" kv="48000" forcerange="-220000 220000" ctrlrange="-0.35 0.25"/>
+  </actuator>
+</mujoco>

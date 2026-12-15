@@ -49,7 +49,7 @@
         "后工作装置": "巨型单齿松土器"
       },
       "tags": [
-        "Blender 高精PBR",
+        "Blender Cycles PBR",
         "矿用重型",
         "履带推土机",
         "原地中心掉头",
@@ -65,6 +65,138 @@
         "meshes": 215,
         "triangles": 42800,
         "size_kb": 2989.1
+      }
+    },
+    {
+      "id": "haul_truck_101",
+      "name": "MINING HAUL TRUCK (#101)",
+      "subtitle": "300吨级电动轮矿用自卸卡车",
+      "brand": "重型矿卡 (#101)",
+      "category": "矿卡",
+      "xml_path": "assets/haul_truck_101/model.xml",
+      "specs": {
+        "空车/满载": "210 t / 500 t",
+        "额定载重": "290 t",
+        "轮胎规格": "6 × 53/80R63 (直径 3.76 m)",
+        "外形尺寸": "15.6 × 8.40 × 7.35 m",
+        "驱动方式": "后双轮电动轮驱动",
+        "货箱机构": "液压举升自卸 + 驾驶室遮檐"
+      },
+      "tags": [
+        "Blender Cycles PBR",
+        "300吨级矿卡",
+        "后双轮电动轮",
+        "橄榄绿做旧",
+        "液压自卸"
+      ],
+      "camera_distance": 21.0,
+      "camera_yaw_deg": 40.0,
+      "camera_pitch_deg": 17.0,
+      "created_at": "2026-12-15",
+      "glb": "models/haul_truck_101.glb",
+      "stats": {
+        "meshes": 3,
+        "triangles": 34588,
+        "size_kb": 3697.7
+      }
+    },
+    {
+      "id": "komatsu_gd825a",
+      "name": "KOMATSU GD825A (#03)",
+      "subtitle": "矿用重型轮式平地机",
+      "brand": "小松 KOMATSU",
+      "category": "平地机",
+      "xml_path": "assets/komatsu_gd825a/model.xml",
+      "specs": {
+        "整机重量": "26.4 t",
+        "刮刀宽度": "4.90 m (回转圆盘)",
+        "轮胎配置": "6 × 23.5-25 (前转向+后串联四驱)",
+        "外形尺寸": "11.0 × 4.90 × 3.65 m",
+        "后工作装置": "三齿重型平行四边形松土器",
+        "涂装特征": "矿山黄做旧 + 前置红色灭火罐"
+      },
+      "tags": [
+        "Blender Cycles PBR",
+        "重型平地机",
+        "长鹅颈车架",
+        "回转刮刀",
+        "后三齿松土器"
+      ],
+      "camera_distance": 13.5,
+      "camera_yaw_deg": 38.0,
+      "camera_pitch_deg": 18.0,
+      "created_at": "2026-12-15",
+      "glb": "models/komatsu_gd825a.glb",
+      "stats": {
+        "meshes": 3,
+        "triangles": 13852,
+        "size_kb": 2211.8
+      }
+    },
+    {
+      "id": "sunward_swe215erc",
+      "name": "SUNWARD SWE215ERC",
+      "subtitle": "应急救援遥控液压挖掘机",
+      "brand": "山河智能 SUNWARD",
+      "category": "挖掘机",
+      "xml_path": "assets/sunward_swe215erc/model.xml",
+      "specs": {
+        "整机重量": "22.5 t",
+        "铲斗容积": "1.1 m³ (五齿加强岩斗)",
+        "底盘形式": "双履带差速行走 (360°回转)",
+        "外形尺寸": "9.60 × 2.98 × 3.25 m",
+        "涂装特征": "中国安能救援橘红 + 泥渍做旧",
+        "智能化": "车顶 GNSS/遥控感知阵列"
+      },
+      "tags": [
+        "Blender Cycles PBR",
+        "应急救援",
+        "履带挖掘机",
+        "360°回转",
+        "遥控/自动驾驶"
+      ],
+      "camera_distance": 12.0,
+      "camera_yaw_deg": 42.0,
+      "camera_pitch_deg": 18.0,
+      "created_at": "2026-12-15",
+      "glb": "models/sunward_swe215erc.glb",
+      "stats": {
+        "meshes": 3,
+        "triangles": 8648,
+        "size_kb": 1837.0
+      }
+    },
+    {
+      "id": "sany_stc250",
+      "name": "SANY STC250T5",
+      "subtitle": "25吨级三桥应急救援汽车起重机",
+      "brand": "三一重工 SANY",
+      "category": "汽车吊",
+      "xml_path": "assets/sany_stc250/model.xml",
+      "specs": {
+        "总质量": "34.2 t",
+        "额定起重量": "25 t (五节U型主臂)",
+        "底盘形式": "三桥重型底盘 + 四支腿",
+        "外形尺寸": "12.8 × 2.55 × 3.55 m",
+        "副臂配置": "侧挂桁架式红色副臂 + 前吊钩",
+        "涂装特征": "中国安能救援红黄灰三色"
+      },
+      "tags": [
+        "Blender Cycles PBR",
+        "25吨汽车吊",
+        "五节伸缩臂",
+        "桁架副臂",
+        "360°回转"
+      ],
+      "camera_distance": 15.5,
+      "camera_yaw_deg": 38.0,
+      "camera_pitch_deg": 18.0,
+      "created_at": "2026-12-15",
+      "glb": "models/sany_stc250.glb",
+      "stats": {
+        "meshes": 3,
+        "triangles": 7804,
+        "size_kb": 1684.8
       }
     }
   ]
