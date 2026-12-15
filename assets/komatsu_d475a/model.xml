@@ -1,0 +1,231 @@
+<mujoco model="komatsu_d475a">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+
+  <default>
+    <default class="komatsu_d475a">
+      <joint damping="100" armature="10"/>
+      <default class="visual">
+        <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+      </default>
+      <default class="collision">
+        <geom group="3" contype="1" conaffinity="1" condim="4"
+              friction="0.80 0.02 0.01" solref="0.015 1" solimp="0.9 0.95 0.002"
+              rgba="0.20 0.75 0.35 0.45"/>
+      </default>
+      <default class="track_roller_col">
+        <geom group="3" type="cylinder" contype="1" conaffinity="1" condim="4"
+              friction="0.95 0.02 0.01" solref="0.018 1" solimp="0.9 0.95 0.003"
+              rgba="0.90 0.80 0.15 0.50"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="komatsu_yellow_basecolor" type="2d" file="komatsu_yellow_basecolor.png" colorspace="sRGB"/>
+    <texture name="komatsu_yellow_roughness" type="2d" file="komatsu_yellow_roughness.png" colorspace="linear"/>
+    <texture name="komatsu_yellow_metallic" type="2d" file="komatsu_yellow_metallic.png" colorspace="linear"/>
+
+    <texture name="livery_side_basecolor" type="2d" file="livery_side_basecolor.png" colorspace="sRGB"/>
+    <texture name="ripper_badge_basecolor" type="2d" file="ripper_badge_basecolor.png" colorspace="sRGB"/>
+
+    <texture name="blade_steel_basecolor" type="2d" file="blade_steel_basecolor.png" colorspace="sRGB"/>
+    <texture name="blade_steel_roughness" type="2d" file="blade_steel_roughness.png" colorspace="linear"/>
+    <texture name="blade_steel_metallic" type="2d" file="blade_steel_metallic.png" colorspace="linear"/>
+
+    <texture name="track_steel_basecolor" type="2d" file="track_steel_basecolor.png" colorspace="sRGB"/>
+    <texture name="track_steel_roughness" type="2d" file="track_steel_roughness.png" colorspace="linear"/>
+
+    <texture name="dark_steel_basecolor" type="2d" file="dark_steel_basecolor.png" colorspace="sRGB"/>
+    <texture name="dark_steel_roughness" type="2d" file="dark_steel_roughness.png" colorspace="linear"/>
+
+    <material name="komatsu_yellow_mat" rgba="1 1 1 1" metallic="1.0" roughness="1.0">
+      <layer texture="komatsu_yellow_basecolor" role="rgb"/>
+      <layer texture="komatsu_yellow_roughness" role="roughness"/>
+      <layer texture="komatsu_yellow_metallic" role="metallic"/>
+    </material>
+    <material name="livery_side_mat" rgba="1 1 1 1" metallic="0.1" roughness="0.45">
+      <layer texture="livery_side_basecolor" role="rgb"/>
+    </material>
+    <material name="ripper_badge_mat" rgba="1 1 1 1" metallic="0.1" roughness="0.45">
+      <layer texture="ripper_badge_basecolor" role="rgb"/>
+    </material>
+    <material name="blade_steel_mat" rgba="1 1 1 1" metallic="1.0" roughness="1.0">
+      <layer texture="blade_steel_basecolor" role="rgb"/>
+      <layer texture="blade_steel_roughness" role="roughness"/>
+      <layer texture="blade_steel_metallic" role="metallic"/>
+    </material>
+    <material name="track_steel_mat" rgba="1 1 1 1" metallic="0.35" roughness="1.0">
+      <layer texture="track_steel_basecolor" role="rgb"/>
+      <layer texture="track_steel_roughness" role="roughness"/>
+    </material>
+    <material name="dark_steel_mat" rgba="1 1 1 1" metallic="0.35" roughness="1.0">
+      <layer texture="dark_steel_basecolor" role="rgb"/>
+      <layer texture="dark_steel_roughness" role="roughness"/>
+    </material>
+    <material name="cab_glass_mat" rgba="0.10 0.16 0.20 0.50" metallic="0.1" roughness="0.08"/>
+    <material name="fire_red_mat" rgba="0.78 0.14 0.12 1" metallic="0.2" roughness="0.35"/>
+
+    <!-- Visual Meshes -->
+    <mesh name="chassis_yellow_vis" file="chassis_yellow_vis.obj" inertia="shell"/>
+    <mesh name="chassis_livery_vis" file="chassis_livery_vis.obj" inertia="shell"/>
+    <mesh name="chassis_dark_vis" file="chassis_dark_vis.obj" inertia="shell"/>
+    <mesh name="cab_glass_vis" file="cab_glass_vis.obj" inertia="shell"/>
+    <mesh name="chassis_red_vis" file="chassis_red_vis.obj" inertia="shell"/>
+    <mesh name="undercarriage_vis" file="undercarriage_vis.obj" inertia="shell"/>
+    <mesh name="blade_steel_vis" file="blade_steel_vis.obj" inertia="shell"/>
+    <mesh name="blade_yellow_vis" file="blade_yellow_vis.obj" inertia="shell"/>
+    <mesh name="ripper_yellow_vis" file="ripper_yellow_vis.obj" inertia="shell"/>
+    <mesh name="ripper_badge_vis" file="ripper_badge_vis.obj" inertia="shell"/>
+    <mesh name="ripper_shank_vis" file="ripper_shank_vis.obj" inertia="shell"/>
+  </asset>
+
+  <worldbody>
+    <!-- Root body: Komatsu D475A Main Hull, Engine, Cab & Undercarriage (74,500 kg) -->
+    <body name="komatsu_d475a" childclass="komatsu_d475a">
+      <geom name="chassis_yellow_visual" class="visual" mesh="chassis_yellow_vis" material="komatsu_yellow_mat"/>
+      <geom name="chassis_livery_visual" class="visual" mesh="chassis_livery_vis" material="livery_side_mat"/>
+      <geom name="chassis_dark_visual" class="visual" mesh="chassis_dark_vis" material="dark_steel_mat"/>
+      <geom name="cab_glass_visual" class="visual" mesh="cab_glass_vis" material="cab_glass_mat"/>
+      <geom name="chassis_red_visual" class="visual" mesh="chassis_red_vis" material="fire_red_mat"/>
+      <geom name="undercarriage_visual" class="visual" mesh="undercarriage_vis" material="track_steel_mat"/>
+
+      <!-- Main Chassis Colliders (group 3, total = 74,500 kg) -->
+      <geom name="hull_main_col" class="collision" type="box" pos="0.35 0 1.65" size="2.45 0.96 0.78" mass="48500"/>
+      <geom name="fender_deck_col" class="collision" type="box" pos="-1.05 0 2.25" size="1.22 1.72 0.40" mass="16000"/>
+      <geom name="cab_rops_col" class="collision" type="box" pos="-0.72 0 3.55" size="0.92 0.88 0.90" mass="10000"
+            rgba="0.25 0.55 0.90 0.45"/>
+
+      <!-- Autonomous Sensors & Cameras -->
+      <site name="imu_site" group="4" type="box" pos="0.0 0 1.60" size="0.10 0.10 0.06" rgba="0.15 0.80 0.85 0.40"/>
+      <site name="roof_lidar_site" group="4" type="cylinder" pos="-0.25 0 4.65" size="0.12 0.08" rgba="0.95 0.25 0.25 0.40"/>
+      <camera name="cab_driver" pos="-0.10 0 3.72" xyaxes="0 -1 0 0.22 0 0.975" fovy="72"/>
+      <camera name="roof_lidar" pos="-0.25 0 4.68" xyaxes="0 -1 0 0.18 0 0.984" fovy="72"/>
+      <camera name="rear_ripper_cam" pos="-1.75 0 3.95" xyaxes="0 1 0 -0.38 0 0.925" fovy="72"/>
+
+      <!-- Differential Track Drive Rollers (4 Left + 4 Right = 16,000 kg) -->
+      <body name="track_left_w0" pos="-1.65 1.385 0.36">
+        <joint name="track_left_w0_spin" type="hinge" axis="0 1 0" damping="40" armature="25.0"/>
+        <geom name="track_left_w0_col" class="track_roller_col" euler="1.5707963 0 0"
+              size="0.36 0.33" mass="2000"/>
+      </body>
+      <body name="track_left_w1" pos="-0.45 1.385 0.36">
+        <joint name="track_left_w1_spin" type="hinge" axis="0 1 0" damping="40" armature="25.0"/>
+        <geom name="track_left_w1_col" class="track_roller_col" euler="1.5707963 0 0"
+              size="0.36 0.33" mass="2000"/>
+      </body>
+      <body name="track_left_w2" pos="0.75 1.385 0.36">
+        <joint name="track_left_w2_spin" type="hinge" axis="0 1 0" damping="40" armature="25.0"/>
+        <geom name="track_left_w2_col" class="track_roller_col" euler="1.5707963 0 0"
+              size="0.36 0.33" mass="2000"/>
+      </body>
+      <body name="track_left_w3" pos="1.95 1.385 0.36">
+        <joint name="track_left_w3_spin" type="hinge" axis="0 1 0" damping="40" armature="25.0"/>
+        <geom name="track_left_w3_col" class="track_roller_col" euler="1.5707963 0 0"
+              size="0.36 0.33" mass="2000"/>
+      </body>
+      <body name="track_right_w0" pos="-1.65 -1.385 0.36">
+        <joint name="track_right_w0_spin" type="hinge" axis="0 1 0" damping="40" armature="25.0"/>
+        <geom name="track_right_w0_col" class="track_roller_col" euler="1.5707963 0 0"
+              size="0.36 0.33" mass="2000"/>
+      </body>
+      <body name="track_right_w1" pos="-0.45 -1.385 0.36">
+        <joint name="track_right_w1_spin" type="hinge" axis="0 1 0" damping="40" armature="25.0"/>
+        <geom name="track_right_w1_col" class="track_roller_col" euler="1.5707963 0 0"
+              size="0.36 0.33" mass="2000"/>
+      </body>
+      <body name="track_right_w2" pos="0.75 -1.385 0.36">
+        <joint name="track_right_w2_spin" type="hinge" axis="0 1 0" damping="40" armature="25.0"/>
+        <geom name="track_right_w2_col" class="track_roller_col" euler="1.5707963 0 0"
+              size="0.36 0.33" mass="2000"/>
+      </body>
+      <body name="track_right_w3" pos="1.95 -1.385 0.36">
+        <joint name="track_right_w3_spin" type="hinge" axis="0 1 0" damping="40" armature="25.0"/>
+        <geom name="track_right_w3_col" class="track_roller_col" euler="1.5707963 0 0"
+              size="0.36 0.33" mass="2000"/>
+      </body>
+
+      <!-- Articulated Front Semi-U Mining Blade (15,800 kg) -->
+      <body name="blade_arm" pos="-0.75 0 0.74">
+        <joint name="blade_lift" type="hinge" axis="0 -1 0" range="-0.14 0.36"
+               damping="80000" armature="1500" solreflimit="0.015 1"/>
+        <joint name="blade_tilt" type="hinge" axis="1 0 0" range="-0.16 0.16"
+               damping="60000" armature="1000" solreflimit="0.015 1"/>
+        <geom name="blade_steel_visual" class="visual" mesh="blade_steel_vis" material="blade_steel_mat"/>
+        <geom name="blade_yellow_visual" class="visual" mesh="blade_yellow_vis" material="komatsu_yellow_mat"/>
+
+        <!-- Blade & Push Arm Colliders -->
+        <geom name="blade_moldboard_col" class="collision" type="box"
+              pos="5.70 0 0.31" size="0.45 3.10 0.92" mass="10800"
+              rgba="0.95 0.55 0.15 0.45"/>
+        <geom name="push_arm_left_col" class="collision" type="box"
+              pos="2.65 2.02 0" size="2.65 0.17 0.22" mass="2500"
+              rgba="0.95 0.55 0.15 0.45"/>
+        <geom name="push_arm_right_col" class="collision" type="box"
+              pos="2.65 -2.02 0" size="2.65 0.17 0.22" mass="2500"
+              rgba="0.95 0.55 0.15 0.45"/>
+        <site name="blade_edge_site" group="4" type="box"
+              pos="6.30 0 -0.64" size="0.08 3.10 0.06" rgba="0.95 0.25 0.25 0.35"/>
+      </body>
+
+      <!-- Articulated Rear Giant Single-Shank Ripper (9,000 kg) -->
+      <body name="ripper" pos="-2.35 0 1.18">
+        <joint name="ripper_lift" type="hinge" axis="0 -1 0" range="-0.42 0.25"
+               damping="60000" armature="1200" solreflimit="0.015 1"/>
+        <geom name="ripper_yellow_visual" class="visual" mesh="ripper_yellow_vis" material="komatsu_yellow_mat"/>
+        <geom name="ripper_badge_visual" class="visual" mesh="ripper_badge_vis" material="ripper_badge_mat"/>
+        <geom name="ripper_shank_visual" class="visual" mesh="ripper_shank_vis" material="blade_steel_mat"/>
+
+        <!-- Ripper Colliders -->
+        <geom name="ripper_carriage_col" class="collision" type="box"
+              pos="-2.43 0 0.54" size="0.65 1.05 0.42" mass="6500"
+              rgba="0.95 0.55 0.15 0.45"/>
+        <geom name="ripper_shank_col" class="collision" type="box"
+              pos="-2.50 0 -0.38" size="0.22 0.12 0.65" mass="2500"
+              rgba="0.25 0.55 0.90 0.45"/>
+        <site name="ripper_tip_site" group="4" type="sphere"
+              pos="-2.40 0 -1.10" size="0.12" rgba="0.95 0.25 0.25 0.45"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude name="chassis_track_left_w0_ex" body1="komatsu_d475a" body2="track_left_w0"/>
+    <exclude name="chassis_track_left_w1_ex" body1="komatsu_d475a" body2="track_left_w1"/>
+    <exclude name="chassis_track_left_w2_ex" body1="komatsu_d475a" body2="track_left_w2"/>
+    <exclude name="chassis_track_left_w3_ex" body1="komatsu_d475a" body2="track_left_w3"/>
+    <exclude name="chassis_track_right_w0_ex" body1="komatsu_d475a" body2="track_right_w0"/>
+    <exclude name="chassis_track_right_w1_ex" body1="komatsu_d475a" body2="track_right_w1"/>
+    <exclude name="chassis_track_right_w2_ex" body1="komatsu_d475a" body2="track_right_w2"/>
+    <exclude name="chassis_track_right_w3_ex" body1="komatsu_d475a" body2="track_right_w3"/>
+    <exclude name="chassis_blade_ex" body1="komatsu_d475a" body2="blade_arm"/>
+    <exclude name="chassis_ripper_ex" body1="komatsu_d475a" body2="ripper"/>
+  </contact>
+
+  <actuator>
+    <velocity name="drive_left_0" joint="track_left_w0_spin" kv="35000" forcerange="-180000 180000" ctrlrange="-12 12"/>
+    <velocity name="drive_left_1" joint="track_left_w1_spin" kv="35000" forcerange="-180000 180000" ctrlrange="-12 12"/>
+    <velocity name="drive_left_2" joint="track_left_w2_spin" kv="35000" forcerange="-180000 180000" ctrlrange="-12 12"/>
+    <velocity name="drive_left_3" joint="track_left_w3_spin" kv="35000" forcerange="-180000 180000" ctrlrange="-12 12"/>
+    <velocity name="drive_right_0" joint="track_right_w0_spin" kv="35000" forcerange="-180000 180000" ctrlrange="-12 12"/>
+    <velocity name="drive_right_1" joint="track_right_w1_spin" kv="35000" forcerange="-180000 180000" ctrlrange="-12 12"/>
+    <velocity name="drive_right_2" joint="track_right_w2_spin" kv="35000" forcerange="-180000 180000" ctrlrange="-12 12"/>
+    <velocity name="drive_right_3" joint="track_right_w3_spin" kv="35000" forcerange="-180000 180000" ctrlrange="-12 12"/>
+    <position name="blade_lift_act" joint="blade_lift"
+              kp="3800000" kv="380000" forcerange="-2200000 2200000" ctrlrange="-0.14 0.36"/>
+    <position name="blade_tilt_act" joint="blade_tilt"
+              kp="1800000" kv="180000" forcerange="-900000 900000" ctrlrange="-0.16 0.16"/>
+    <position name="ripper_lift_act" joint="ripper_lift"
+              kp="2500000" kv="250000" forcerange="-1500000 1500000" ctrlrange="-0.42 0.25"/>
+  </actuator>
+
+  <sensor>
+    <accelerometer name="imu_accel" site="imu_site"/>
+    <gyro name="imu_gyro" site="imu_site"/>
+    <velocimeter name="chassis_vel" site="imu_site"/>
+    <framequat name="chassis_quat" objtype="site" objname="imu_site"/>
+    <jointpos name="blade_lift_pos" joint="blade_lift"/>
+    <jointpos name="blade_tilt_pos" joint="blade_tilt"/>
+    <jointpos name="ripper_lift_pos" joint="ripper_lift"/>
+    <subtreecom name="dozer_com" body="komatsu_d475a"/>
+  </sensor>
+</mujoco>

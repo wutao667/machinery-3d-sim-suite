@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>工程机械 3D 模型资产库 — Machinery 3D Gallery</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131926;
+      --panel-hover: #182032;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent2: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    /* Shared full-viewport WebGL canvas rendered underneath cards via setScissor */
+    #gl-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .app-shell {
+      position: relative;
+      z-index: 2;
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 24px 28px 60px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 22px;
+      background: rgba(19, 25, 38, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(10px);
+      margin-bottom: 22px;
+    }
+    .title-group h1 {
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge-count {
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 2px 10px;
+      border-radius: 999px;
+    }
+    .title-group p {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .search-input {
+      background: #0d1320;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      width: 230px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+    .pill-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      background: #0f1624;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pill:hover { color: var(--text); border-color: rgba(148,163,184,0.4); }
+    .pill.active {
+      background: var(--accent);
+      color: #082f49;
+      border-color: var(--accent);
+    }
+    .toggle-btn {
+      background: #162033;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .toggle-btn.on {
+      background: rgba(245, 158, 11, 0.18);
+      border-color: var(--accent2);
+      color: #fcd34d;
+    }
+
+    /* Responsive 3D Model Card Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(460px, 1fr));
+      gap: 22px;
+    }
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      transition: border-color 0.2s;
+    }
+    .card:hover { border-color: rgba(56, 189, 248, 0.45); }
+
+    /* Transparent window letting the shared WebGL scissor canvas show through! */
+    .viewport-wrap {
+      position: relative;
+      width: 100%;
+      height: 360px;
+      background: transparent;
+      cursor: grab;
+      user-select: none;
+    }
+    .viewport-wrap:active { cursor: grabbing; }
+    .vp-overlay-top {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 5;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+    .cat-tag {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      backdrop-filter: blur(4px);
+    }
+    .vp-actions {
+      display: flex;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .vp-btn {
+      background: rgba(15, 23, 42, 0.80);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 11px;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+    }
+    .vp-btn:hover { background: rgba(56, 189, 248, 0.28); border-color: var(--accent); }
+    .vp-hint {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      font-size: 11px;
+      color: rgba(226, 232, 240, 0.70);
+      background: rgba(15, 23, 42, 0.60);
+      padding: 3px 8px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+
+    .card-body {
+      background: var(--panel);
+      padding: 16px 18px 18px;
+      border-top: 1px solid var(--border);
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .card-header h2 { font-size: 17px; font-weight: 700; color: #f8fafc; }
+    .card-header .brand { font-size: 12px; color: var(--accent); font-weight: 600; }
+    .subtitle { font-size: 13px; color: var(--muted); margin-top: 2px; margin-bottom: 12px; }
+
+    .specs-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .spec-item {
+      background: rgba(11, 15, 23, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.10);
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+    .spec-item .k { font-size: 11px; color: var(--muted); }
+    .spec-item .v { font-size: 12px; font-weight: 600; color: #f1f5f9; margin-top: 2px; }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tag {
+      font-size: 11px;
+      color: #cbd5e1;
+      background: rgba(148, 163, 184, 0.12);
+      padding: 2px 8px;
+      border-radius: 5px;
+    }
+    .card-footer-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .site-cta-primary {
+      flex: 1;
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #ffffff;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s, filter 0.15s;
+    }
+    .site-cta-primary:hover { filter: brightness(1.12); transform: translateY(-1px); }
+    .site-cta-primary:disabled { opacity: 0.6; cursor: wait; }
+    .site-cta-secondary {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.42);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .site-cta-secondary:hover { background: rgba(245, 158, 11, 0.28); }
+    .header-site-btn {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(234, 88, 12, 0.35);
+    }
+    .header-site-btn:hover { filter: brightness(1.1); }
+    .toast-banner {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.95);
+      color: #e0f2fe;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      border-radius: 999px;
+      padding: 10px 20px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 999;
+      display: none;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+    .toast-banner.show { display: block; }
+    body.picker-mode .app-shell { padding: 14px 18px 28px; }
+    body.picker-mode header { padding: 12px 16px; margin-bottom: 14px; }
+    body.picker-mode .viewport-wrap { height: 260px; }
+
+    /* Fullscreen Inspect Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 10, 18, 0.86);
+      z-index: 100;
+      padding: 28px;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: min(1220px, 95vw);
+      height: min(760px, 90vh);
+      background: #101622;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: 16px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 1fr 310px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+    .modal-vp {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    .modal-side {
+      background: #131926;
+      border-left: 1px solid var(--border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    .modal-close {
+      align-self: flex-end;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 12px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .modal-close:hover { background: #ef4444; border-color: #ef4444; }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+
+  <div class="app-shell">
+    <header>
+      <div class="title-group">
+        <h1>工程机械 3D 模型资产库 <span class="badge-count" id="model-count">加载中...</span></h1>
+        <p>每台模型支持独立 360° 鼠标拖拽旋转、滚轮缩放与右键平移；后续新增设备自动收录展示</p>
+      </div>
+      <div class="toolbar">
+        <input id="search-input" class="search-input" type="text" placeholder="搜索型号、品牌或标签..." />
+        <div class="pill-bar" id="cat-pills"></div>
+        <button id="btn-autorotate" class="toggle-btn on">自动慢转: 开</button>
+        <button id="btn-wireframe" class="toggle-btn">线框模式: 关</button>
+        <button id="btn-goto-site" class="header-site-btn">进入工地场景 (MuJoCo) →</button>
+      </div>
+    </header>
+
+    <div class="grid" id="card-grid"></div>
+  </div>
+
+  <div class="toast-banner" id="toast-banner"></div>
+
+  <!-- Fullscreen 3D Inspection Modal -->
+  <div class="modal-backdrop" id="inspect-modal">
+    <div class="modal-box">
+      <div class="modal-vp" id="modal-vp"></div>
+      <div class="modal-side" id="modal-side"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+    const canvas = document.getElementById("gl-canvas");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.94;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    // Generate studio HDR IBL environment map once (gives metallic paint, steel & glass real reflections!)
+    const pmremGen = new THREE.PMREMGenerator(renderer);
+    const studioEnvMap = pmremGen.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmremGen.dispose();
+
+    const URL_PARAMS = new URLSearchParams(window.location.search);
+    const IS_LOCAL = ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
+    // Optional: set REMOTE_SITE_URL / REMOTE_SITE_API once your Construction Site server is deployed
+    const REMOTE_SITE_URL = URL_PARAMS.get("site") || "";
+    const REMOTE_SITE_API = URL_PARAMS.get("api") || "";
+    const SITE_URL = REMOTE_SITE_URL || (IS_LOCAL ? "http://127.0.0.1:8081/" : "");
+    const SITE_API = REMOTE_SITE_API || (IS_LOCAL ? "http://127.0.0.1:8082" : "");
+    const HAS_LIVE_SITE = Boolean(SITE_URL && SITE_API);
+    const IS_PICKER = URL_PARAMS.get("mode") === "picker";
+
+    if (IS_PICKER) {
+      document.body.classList.add("picker-mode");
+      const h1 = document.querySelector(".title-group h1");
+      if (h1) h1.firstChild.textContent = "从 3D 展厅选取机械添加到工地 ";
+      const gotoBtn = document.getElementById("btn-goto-site");
+      if (gotoBtn) gotoBtn.style.display = "none";
+    } else {
+      const gotoBtn = document.getElementById("btn-goto-site");
+      if (gotoBtn) {
+        if (HAS_LIVE_SITE) {
+          gotoBtn.addEventListener("click", () => { window.location.href = SITE_URL; });
+        } else {
+          gotoBtn.style.display = "none";
+        }
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast-banner");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    async function sendToSite(endpoint, meta, btnEl) {
+      const origText = btnEl ? btnEl.textContent : "";
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = "正在加载到工地..."; }
+      try {
+        const resp = await fetch(`${SITE_API}${endpoint}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model_id: meta.id }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) throw new Error(data.error || "请求失败");
+        if (IS_PICKER) {
+          showToast(`已将 ${meta.name} 添加到工地！`);
+          window.parent.postMessage({ type: "gallery-machine-added", model_id: meta.id, name: meta.name, fleet: data.fleet }, "*");
+        } else {
+          showToast(`已加载 ${meta.name}，正在进入 MuJoCo 工地...`);
+          setTimeout(() => { window.location.href = SITE_URL; }, 350);
+        }
+      } catch (err) {
+        showToast("工地仿真服务未响应 (8082)：" + err.message);
+      } finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = origText; }
+      }
+    }
+
+    const loader = new GLTFLoader();
+    const viewItems = []; // { cardEl, vpEl, scene, camera, controls, modelRoot, meta, autoRotate }
+    let globalAutoRotate = true;
+    let globalWireframe = false;
+    let activeCategory = "全部";
+    let searchQuery = "";
+    let modalItem = null;
+    let modalRenderer = null;
+
+    function buildStudioScene(meta, envTex = studioEnvMap) {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f1520);
+      scene.environment = envTex;
+      scene.environmentIntensity = 0.65;
+
+      // Studio 3-point lighting with crisp dramatic contrast & soft shadows
+      const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.35);
+      scene.add(hemi);
+
+      const key = new THREE.DirectionalLight(0xfff7e6, 1.85);
+      key.position.set(11, 17, 12);
+      key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024);
+      key.shadow.camera.near = 2;
+      key.shadow.camera.far = 48;
+      const d = 9.5;
+      key.shadow.camera.left = -d;
+      key.shadow.camera.right = d;
+      key.shadow.camera.top = d;
+      key.shadow.camera.bottom = -d;
+      key.shadow.bias = -0.0004;
+      key.shadow.normalBias = 0.03;
+      scene.add(key);
+
+      const fill = new THREE.DirectionalLight(0x93c5fd, 0.75);
+      fill.position.set(-13, 9, -10);
+      scene.add(fill);
+
+      const rim = new THREE.DirectionalLight(0xfde68a, 0.55);
+      rim.position.set(0, 7, -15);
+      scene.add(rim);
+
+      // Subtle industrial turntable floor grid + shadow-receiving stage disc
+      const grid = new THREE.GridHelper(22, 22, 0x38bdf8, 0x243146);
+      grid.material.opacity = 0.28;
+      grid.material.transparent = true;
+      grid.position.y = 0.005;
+      scene.add(grid);
+
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(8.5, 64),
+        new THREE.MeshStandardMaterial({ color: 0x1a2335, roughness: 0.72, metalness: 0.15 })
+      );
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = -0.005;
+      disc.receiveShadow = true;
+      scene.add(disc);
+
+      const camera = new THREE.PerspectiveCamera(40, 1.35, 0.1, 200);
+      const dist = meta.camera_distance || 12;
+      const yaw = THREE.MathUtils.degToRad(meta.camera_yaw_deg ?? 40);
+      const pitch = THREE.MathUtils.degToRad(meta.camera_pitch_deg ?? 18);
+      camera.position.set(
+        dist * Math.cos(pitch) * Math.cos(yaw),
+        dist * Math.sin(pitch) + 1.4,
+        dist * Math.cos(pitch) * Math.sin(yaw)
+      );
+      return { scene, camera };
+    }
+
+    function enhancePbrMeshes(root) {
+      if (!root) return;
+      root.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => {
+            if (!m) return;
+            m.envMapIntensity = 0.85;
+            m.needsUpdate = true;
+          });
+        }
+      });
+    }
+
+    function setWireframe(root, on) {
+      if (!root) return;
+      root.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => { m.wireframe = on; });
+        }
+      });
+    }
+
+    function createCard(meta) {
+      const card = document.createElement("div");
+      card.className = "card";
+
+      const specsHtml = Object.entries(meta.specs || {})
+        .map(([k, v]) => `<div class="spec-item"><div class="k">${k}</div><div class="v">${v}</div></div>`)
+        .join("");
+      const tagsHtml = (meta.tags || []).map((t) => `<span class="tag">${t}</span>`).join("");
+
+      card.innerHTML = `
+        <div class="viewport-wrap">
+          <div class="vp-overlay-top">
+            <span class="cat-tag">${meta.category} · ${meta.stats?.triangles?.toLocaleString() || ""} tris</span>
+            <div class="vp-actions">
+              <button class="vp-btn btn-reset">重置视角</button>
+              <button class="vp-btn btn-inspect">放大检视</button>
+            </div>
+          </div>
+          <div class="vp-hint">左键 360° 旋转 · 滚轮缩放 · 右键平移</div>
+        </div>
+        <div class="card-body">
+          <div class="card-header">
+            <h2>${meta.name}</h2>
+            <span class="brand">${meta.brand}</span>
+          </div>
+          <div class="subtitle">${meta.subtitle}</div>
+          <div class="specs-grid">${specsHtml}</div>
+          <div class="tags">${tagsHtml}</div>
+          ${HAS_LIVE_SITE ? `<div class="card-footer-actions">
+            ${IS_PICKER
+              ? `<button class="site-cta-primary btn-pick-add">+ 添加到当前工地</button>`
+              : `<button class="site-cta-primary btn-enter-site">进入工地仿真 →</button>
+                 <button class="site-cta-secondary btn-add-site">+ 追加到工地</button>`}
+          </div>` : ""}
+        </div>
+      `;
+
+      const vpEl = card.querySelector(".viewport-wrap");
+      const { scene, camera } = buildStudioScene(meta);
+      const controls = new OrbitControls(camera, vpEl);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.target.set(0, 1.6, 0);
+      controls.minDistance = 3.0;
+      controls.maxDistance = 42.0;
+      controls.maxPolarAngle = Math.PI * 0.495;
+      controls.autoRotate = globalAutoRotate;
+      controls.autoRotateSpeed = 1.15;
+      controls.update();
+
+      const initPos = camera.position.clone();
+      const initTarget = controls.target.clone();
+
+      const item = { cardEl: card, vpEl, scene, camera, controls, modelRoot: null, meta, initPos, initTarget };
+
+      // Load GLB (cache-busted so re-exported models always appear fresh)
+      loader.load(meta.glb + "?t=" + Date.now(), (gltf) => {
+        const root = gltf.scene;
+        enhancePbrMeshes(root);
+        scene.add(root);
+        item.modelRoot = root;
+        // Center target vertically on actual model height
+        const box = new THREE.Box3().setFromObject(root);
+        const center = box.getCenter(new THREE.Vector3());
+        controls.target.set(0, Math.max(1.0, center.y * 0.9), 0);
+        item.initTarget.copy(controls.target);
+        controls.update();
+        controls.saveState();
+        setWireframe(root, globalWireframe);
+      });
+
+      // Prevent OrbitControls (attached to vpEl) from capturing pointerdown on overlay buttons
+      const vpActions = card.querySelector(".vp-actions");
+      ["pointerdown", "mousedown", "touchstart"].forEach((evt) => {
+        vpActions.addEventListener(evt, (e) => e.stopPropagation());
+      });
+
+      card.querySelector(".btn-reset").addEventListener("click", (e) => {
+        e.stopPropagation();
+        controls.reset();
+        camera.position.copy(item.initPos);
+        controls.target.copy(item.initTarget);
+        controls.update();
+      });
+
+      card.querySelector(".btn-inspect").addEventListener("click", (e) => {
+        e.stopPropagation();
+        openModal(item);
+      });
+
+      const pickBtn = card.querySelector(".btn-pick-add");
+      if (pickBtn) {
+        pickBtn.addEventListener("click", () => sendToSite("/api/fleet/add", meta, pickBtn));
+      }
+      const enterBtn = card.querySelector(".btn-enter-site");
+      if (enterBtn) {
+        enterBtn.addEventListener("click", () => sendToSite("/api/fleet/enter", meta, enterBtn));
+      }
+      const addBtn = card.querySelector(".btn-add-site");
+      if (addBtn) {
+        addBtn.addEventListener("click", () => sendToSite("/api/fleet/add", meta, addBtn));
+      }
+
+      return item;
+    }
+
+    function openModal(item) {
+      const modal = document.getElementById("inspect-modal");
+      const vp = document.getElementById("modal-vp");
+      const side = document.getElementById("modal-side");
+      vp.innerHTML = "";
+      modal.classList.add("open");
+
+      const meta = item.meta;
+      const specsList = Object.entries(meta.specs || {})
+        .map(([k, v]) => `<div class="spec-item"><div class="k">${k}</div><div class="v">${v}</div></div>`)
+        .join("");
+      side.innerHTML = `
+        <button class="modal-close" id="btn-close-modal">关闭 (ESC)</button>
+        <div>
+          <div style="font-size:12px;color:#38bdf8;font-weight:600;">${meta.brand} · ${meta.category}</div>
+          <h2 style="font-size:20px;margin-top:4px;">${meta.name}</h2>
+          <p style="font-size:13px;color:#94a3b8;margin-top:4px;">${meta.subtitle}</p>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;">${specsList}</div>
+        ${HAS_LIVE_SITE ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+          ${IS_PICKER
+            ? `<button class="site-cta-primary" id="modal-btn-pick">+ 添加到当前工地</button>`
+            : `<button class="site-cta-primary" id="modal-btn-enter">用此设备进入工地仿真 →</button>
+               <button class="site-cta-secondary" id="modal-btn-add">+ 追加到当前工地</button>`}
+        </div>` : ""}
+        <div style="font-size:11px;color:#64748b;word-break:break-all;margin-top:auto;">
+          <div>GLB: ${meta.glb} (${meta.stats?.size_kb || 0} KB)</div>
+          <div style="margin-top:4px;">MJCF: ${meta.xml_path}</div>
+        </div>
+      `;
+      document.getElementById("btn-close-modal").onclick = closeModal;
+      const mPick = document.getElementById("modal-btn-pick");
+      if (mPick) mPick.onclick = () => sendToSite("/api/fleet/add", meta, mPick);
+      const mEnter = document.getElementById("modal-btn-enter");
+      if (mEnter) mEnter.onclick = () => sendToSite("/api/fleet/enter", meta, mEnter);
+      const mAdd = document.getElementById("modal-btn-add");
+      if (mAdd) mAdd.onclick = () => sendToSite("/api/fleet/add", meta, mAdd);
+
+      modalRenderer = new THREE.WebGLRenderer({ antialias: true });
+      modalRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      modalRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      modalRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      modalRenderer.toneMappingExposure = 0.94;
+      modalRenderer.shadowMap.enabled = true;
+      modalRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      modalRenderer.setSize(vp.clientWidth, vp.clientHeight);
+      vp.appendChild(modalRenderer.domElement);
+
+      const mPmrem = new THREE.PMREMGenerator(modalRenderer);
+      const mEnv = mPmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      mPmrem.dispose();
+      const { scene, camera } = buildStudioScene(meta, mEnv);
+
+      camera.aspect = vp.clientWidth / Math.max(1, vp.clientHeight);
+      camera.updateProjectionMatrix();
+      const controls = new OrbitControls(camera, modalRenderer.domElement);
+      controls.enableDamping = true;
+      controls.target.copy(item.initTarget);
+      controls.autoRotate = globalAutoRotate;
+      controls.autoRotateSpeed = 0.9;
+      controls.update();
+
+      if (item.modelRoot) {
+        const clone = item.modelRoot.clone(true);
+        scene.add(clone);
+        setWireframe(clone, globalWireframe);
+      }
+      modalItem = { scene, camera, controls, vp };
+    }
+
+    function closeModal() {
+      document.getElementById("inspect-modal").classList.remove("open");
+      if (modalRenderer) {
+        modalRenderer.dispose();
+        modalRenderer = null;
+      }
+      modalItem = null;
+    }
+
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+    document.getElementById("inspect-modal").addEventListener("click", (e) => {
+      if (e.target.id === "inspect-modal") closeModal();
+    });
+
+    function applyFilter() {
+      const q = searchQuery.trim().toLowerCase();
+      let shown = 0;
+      for (const item of viewItems) {
+        const m = item.meta;
+        const catOk = activeCategory === "全部" || m.category === activeCategory;
+        const hay = `${m.name} ${m.subtitle} ${m.brand} ${m.category} ${(m.tags || []).join(" ")}`.toLowerCase();
+        const qOk = !q || hay.includes(q);
+        const visible = catOk && qOk;
+        item.cardEl.style.display = visible ? "flex" : "none";
+        if (visible) shown++;
+      }
+      document.getElementById("model-count").textContent = `共 ${shown} / ${viewItems.length} 台设备`;
+    }
+
+    async function init() {
+      const resp = await fetch("catalog.json?t=" + Date.now());
+      const data = await resp.json();
+      const models = data.models || [];
+      const grid = document.getElementById("card-grid");
+
+      const cats = ["全部", ...new Set(models.map((m) => m.category))];
+      const pillBar = document.getElementById("cat-pills");
+      cats.forEach((cat) => {
+        const btn = document.createElement("button");
+        btn.className = "pill" + (cat === "全部" ? " active" : "");
+        btn.textContent = cat;
+        btn.onclick = () => {
+          activeCategory = cat;
+          pillBar.querySelectorAll(".pill").forEach((b) => b.classList.toggle("active", b === btn));
+          applyFilter();
+        };
+        pillBar.appendChild(btn);
+      });
+
+      for (const meta of models) {
+        const item = createCard(meta);
+        viewItems.push(item);
+        grid.appendChild(item.cardEl);
+      }
+      applyFilter();
+    }
+
+    document.getElementById("search-input").addEventListener("input", (e) => {
+      searchQuery = e.target.value;
+      applyFilter();
+    });
+    document.getElementById("btn-autorotate").addEventListener("click", (e) => {
+      globalAutoRotate = !globalAutoRotate;
+      e.target.classList.toggle("on", globalAutoRotate);
+      e.target.textContent = globalAutoRotate ? "自动慢转: 开" : "自动慢转: 关";
+      viewItems.forEach((it) => { it.controls.autoRotate = globalAutoRotate; });
+      if (modalItem) modalItem.controls.autoRotate = globalAutoRotate;
+    });
+    document.getElementById("btn-wireframe").addEventListener("click", (e) => {
+      globalWireframe = !globalWireframe;
+      e.target.classList.toggle("on", globalWireframe);
+      e.target.textContent = globalWireframe ? "线框模式: 开" : "线框模式: 关";
+      viewItems.forEach((it) => setWireframe(it.modelRoot, globalWireframe));
+      if (modalItem) setWireframe(modalItem.scene, globalWireframe);
+    });
+
+    function resize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
+        renderer.setSize(w, h, false);
+      }
+      if (modalItem && modalRenderer) {
+        const mw = modalItem.vp.clientWidth;
+        const mh = modalItem.vp.clientHeight;
+        modalRenderer.setSize(mw, mh);
+        modalItem.camera.aspect = mw / Math.max(1, mh);
+        modalItem.camera.updateProjectionMatrix();
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      resize();
+
+      renderer.setScissorTest(false);
+      renderer.clear(true, true, true);
+      renderer.setScissorTest(true);
+
+      const h = window.innerHeight;
+      for (const item of viewItems) {
+        if (item.cardEl.style.display === "none") continue;
+        const rect = item.vpEl.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > h || rect.width <= 0 || rect.height <= 0) continue;
+
+        const width = rect.width;
+        const height = rect.height;
+        const left = rect.left;
+        const bottom = h - rect.bottom;
+
+        item.camera.aspect = width / height;
+        item.camera.updateProjectionMatrix();
+        item.controls.update();
+
+        renderer.setViewport(left, bottom, width, height);
+        renderer.setScissor(left, bottom, width, height);
+        renderer.render(item.scene, item.camera);
+      }
+
+      if (modalItem && modalRenderer) {
+        modalItem.controls.update();
+        modalRenderer.render(modalItem.scene, modalItem.camera);
+      }
+    }
+
+    init();
+    animate();
+  </script>
+</body>
+</html>

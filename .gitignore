@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db
+construction_site/fleet.json
+construction_site/scene.xml
+*.blend1
