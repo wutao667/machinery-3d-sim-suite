@@ -198,6 +198,39 @@
         "triangles": 7804,
         "size_kb": 1684.8
       }
+    },
+    {
+      "id": "komatsu_wa380",
+      "name": "KOMATSU WA380 (FEL 021)",
+      "subtitle": "矿用重型轮式装载机",
+      "brand": "小松 KOMATSU",
+      "category": "装载机",
+      "xml_path": "assets/komatsu_wa380/model.xml",
+      "specs": {
+        "整机重量": "19.3 t",
+        "标准斗容": "3.3 m³ (平刃加强耐磨斗)",
+        "轮胎规格": "4 × 23.5-25 矿用深花纹胎",
+        "外形尺寸": "8.45 × 2.96 × 3.40 m",
+        "连杆结构": "Z型反转连杆 + 单中央翻斗油缸",
+        "涂装特征": "矿山黄做旧 + 双红灭火罐 + FEL 021"
+      },
+      "tags": [
+        "Blender Cycles PBR",
+        "矿用装载机",
+        "铰接转向",
+        "Z型连杆",
+        "7自由度"
+      ],
+      "camera_distance": 11.2,
+      "camera_yaw_deg": 40.0,
+      "camera_pitch_deg": 18.0,
+      "created_at": "2026-12-15",
+      "glb": "models/komatsu_wa380.glb",
+      "stats": {
+        "meshes": 3,
+        "triangles": 16096,
+        "size_kb": 2316.8
+      }
     }
   ]
 }
