@@ -78,6 +78,19 @@ PIP_SNIPPET = """    <script async src="web_client.js"></script>
       </div>
     </div>
 
+    <!-- Centered WAN Loading Progress Overlay (auto-hides once 3D canvas starts rendering) -->
+    <div id="site-loading-hud" style="
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 14px; padding: 18px 26px; z-index: 9990; text-align: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      color: #e2e8f0; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65); backdrop-filter: blur(8px);
+      pointer-events: none; min-width: 280px;
+    ">
+      <div style="font-size: 14px; font-weight: 700; color: #38bdf8;">正在加载 MuJoCo 3D 工地引擎...</div>
+      <div id="site-loading-sub" style="font-size: 12px; color: #94a3b8; margin-top: 6px;">首次加载需下载 WebAssembly 与 3D 模型，请稍候</div>
+    </div>
+
     <!-- Draggable Picture-in-Picture (PiP) Roof Forward Radar / LiDAR Window -->
     <div id="radar-pip" style="
       position: fixed; top: 374px; right: 18px; width: 384px;
@@ -156,25 +169,70 @@ PIP_SNIPPET = """    <script async src="web_client.js"></script>
         wirePip("cab-pip", "cab-pip-header", "cab-pip-body", "cab-pip-toggle");
         wirePip("radar-pip", "radar-pip-header", "radar-pip-body", "radar-pip-toggle");
 
-        const API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname)
-          ? "http://127.0.0.1:8082"
-          : window.location.origin;
+        const IS_LOCAL_HOST = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+        const API_BASE = IS_LOCAL_HOST ? "http://127.0.0.1:8082" : window.location.origin;
 
         const cabImg = document.getElementById("cab-pip-img");
-        cabImg.src = API_BASE + "/stream.mjpg?cam=cab_driver";
+        const cabBody = document.getElementById("cab-pip-body");
+        const cabToggle = document.getElementById("cab-pip-toggle");
+        const radarImg = document.getElementById("radar-pip-img");
+        const radarBody = document.getElementById("radar-pip-body");
+        const radarToggle = document.getElementById("radar-pip-toggle");
+        let curCabCam = "cab_driver";
+        let curRadarView = "dual";
+
+        function setCabStream(on) {
+          cabImg.src = on ? (API_BASE + "/stream.mjpg?cam=" + encodeURIComponent(curCabCam) + "&t=" + Date.now()) : "";
+        }
+        function setRadarStream(on) {
+          radarImg.src = on ? (API_BASE + "/radar.mjpg?view=" + encodeURIComponent(curRadarView) + "&t=" + Date.now()) : "";
+        }
+
+        // On remote WAN, keep PiP streams collapsed during initial load so 100% bandwidth goes to WASM + 3D model!
+        if (IS_LOCAL_HOST) {
+          setCabStream(true);
+          setRadarStream(true);
+        } else {
+          cabBody.style.display = "none";
+          cabToggle.textContent = "+";
+          radarBody.style.display = "none";
+          radarToggle.textContent = "+";
+        }
+
+        cabToggle.addEventListener("click", () => {
+          setCabStream(cabBody.style.display !== "none");
+        });
+        radarToggle.addEventListener("click", () => {
+          setRadarStream(radarBody.style.display !== "none");
+        });
+
+        // Auto-hide centered loading overlay once SDL2/WebGL initializes canvas dimensions
+        const loadHud = document.getElementById("site-loading-hud");
+        const loadTimer = setInterval(() => {
+          const c = document.getElementById("canvas");
+          if (c && c.width > 300 && c.height > 150) {
+            if (loadHud) loadHud.style.display = "none";
+            clearInterval(loadTimer);
+          }
+        }, 400);
+
         const cabBtns = document.querySelectorAll(".cab-cam-btn");
         cabBtns.forEach((btn) => btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          cabImg.src = API_BASE + "/stream.mjpg?cam=" + encodeURIComponent(btn.dataset.cam) + "&t=" + Date.now();
+          curCabCam = btn.dataset.cam;
+          cabBody.style.display = "block";
+          cabToggle.textContent = "—";
+          setCabStream(true);
           cabBtns.forEach((b) => { b.style.background = b === btn ? "#3b82f6" : "#374151"; b.style.color = b === btn ? "#fff" : "#d1d5db"; });
         }));
 
-        const radarImg = document.getElementById("radar-pip-img");
-        radarImg.src = API_BASE + "/radar.mjpg?view=dual";
         const radarBtns = document.querySelectorAll(".radar-view-btn");
         radarBtns.forEach((btn) => btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          radarImg.src = API_BASE + "/radar.mjpg?view=" + encodeURIComponent(btn.dataset.view) + "&t=" + Date.now();
+          curRadarView = btn.dataset.view;
+          radarBody.style.display = "block";
+          radarToggle.textContent = "—";
+          setRadarStream(true);
           radarBtns.forEach((b) => { b.style.background = b === btn ? "#0284c7" : "#1e293b"; b.style.color = b === btn ? "#fff" : "#cbd5e1"; });
         }));
 

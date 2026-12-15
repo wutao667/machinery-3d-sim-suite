@@ -308,7 +308,7 @@ BRIDGE_SNIPPET = f"""{START_MARKER}
         }}
 
         refreshFleet();
-        setInterval(refreshFleet, 1200);
+        setInterval(refreshFleet, 4000);
       }})();
     </script>
 {END_MARKER}"""

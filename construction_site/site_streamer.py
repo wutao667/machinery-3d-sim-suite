@@ -372,7 +372,7 @@ class SiteStreamer:
           d.rectangle([0, 0, 210, 18], fill=(10, 16, 28))
           d.text((6, 3), f"{label} · {cam_key}", fill=(186, 230, 253))
           buf = io.BytesIO()
-          img.save(buf, format="JPEG", quality=78)
+          img.save(buf, format="JPEG", quality=62)
           with self._lock:
             self._frames[cam_key] = buf.getvalue()
 
@@ -391,7 +391,7 @@ class SiteStreamer:
         time.sleep(0.15)
         continue
 
-      time.sleep(0.09)  # ~11 FPS smooth PiP without slowing CPU physics
+      time.sleep(0.22)  # ~4.5 FPS low-bandwidth PiP friendly for WAN + CPU physics
 
   def _serve_http(self) -> None:
     streamer = self
