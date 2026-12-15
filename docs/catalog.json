@@ -97,7 +97,7 @@
       "stats": {
         "meshes": 3,
         "triangles": 34588,
-        "size_kb": 3697.7
+        "size_kb": 4498.1
       }
     },
     {
@@ -130,7 +130,7 @@
       "stats": {
         "meshes": 3,
         "triangles": 13852,
-        "size_kb": 2211.8
+        "size_kb": 2887.8
       }
     },
     {
@@ -163,7 +163,7 @@
       "stats": {
         "meshes": 3,
         "triangles": 8648,
-        "size_kb": 1837.0
+        "size_kb": 2886.2
       }
     },
     {
@@ -196,7 +196,7 @@
       "stats": {
         "meshes": 3,
         "triangles": 7804,
-        "size_kb": 1684.8
+        "size_kb": 2359.6
       }
     },
     {
@@ -229,7 +229,7 @@
       "stats": {
         "meshes": 3,
         "triangles": 16096,
-        "size_kb": 2316.8
+        "size_kb": 2936.9
       }
     }
   ]
