@@ -73,7 +73,7 @@ PIP_SNIPPET = """    <script async src="web_client.js"></script>
         </div>
       </div>
       <div id="cab-pip-body" style="width: 384px; height: 240px; background: #111318; position: relative;">
-        <img id="cab-pip-img" src="http://127.0.0.1:8082/stream.mjpg?cam=cab_driver" alt="Cab Camera"
+        <img id="cab-pip-img" src="" alt="Cab Camera"
              style="width: 100%; height: 100%; object-fit: cover; display: block;" />
       </div>
     </div>
@@ -100,7 +100,7 @@ PIP_SNIPPET = """    <script async src="web_client.js"></script>
         </div>
       </div>
       <div id="radar-pip-body" style="width: 384px; height: 240px; background: #060d14; position: relative;">
-        <img id="radar-pip-img" src="http://127.0.0.1:8082/radar.mjpg?view=dual" alt="Roof Radar"
+        <img id="radar-pip-img" src="" alt="Roof Radar"
              style="width: 100%; height: 100%; object-fit: cover; display: block;" />
       </div>
     </div>
@@ -156,35 +156,44 @@ PIP_SNIPPET = """    <script async src="web_client.js"></script>
         wirePip("cab-pip", "cab-pip-header", "cab-pip-body", "cab-pip-toggle");
         wirePip("radar-pip", "radar-pip-header", "radar-pip-body", "radar-pip-toggle");
 
+        const API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+          ? "http://127.0.0.1:8082"
+          : window.location.origin;
+
         const cabImg = document.getElementById("cab-pip-img");
+        cabImg.src = API_BASE + "/stream.mjpg?cam=cab_driver";
         const cabBtns = document.querySelectorAll(".cab-cam-btn");
         cabBtns.forEach((btn) => btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          cabImg.src = "http://127.0.0.1:8082/stream.mjpg?cam=" + encodeURIComponent(btn.dataset.cam) + "&t=" + Date.now();
+          cabImg.src = API_BASE + "/stream.mjpg?cam=" + encodeURIComponent(btn.dataset.cam) + "&t=" + Date.now();
           cabBtns.forEach((b) => { b.style.background = b === btn ? "#3b82f6" : "#374151"; b.style.color = b === btn ? "#fff" : "#d1d5db"; });
         }));
 
         const radarImg = document.getElementById("radar-pip-img");
+        radarImg.src = API_BASE + "/radar.mjpg?view=dual";
         const radarBtns = document.querySelectorAll(".radar-view-btn");
         radarBtns.forEach((btn) => btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          radarImg.src = "http://127.0.0.1:8082/radar.mjpg?view=" + encodeURIComponent(btn.dataset.view) + "&t=" + Date.now();
+          radarImg.src = API_BASE + "/radar.mjpg?view=" + encodeURIComponent(btn.dataset.view) + "&t=" + Date.now();
           radarBtns.forEach((b) => { b.style.background = b === btn ? "#0284c7" : "#1e293b"; b.style.color = b === btn ? "#fff" : "#cbd5e1"; });
         }));
 
         const hud = document.getElementById("kb-drive-hud");
         const kbBtn = document.getElementById("kb-drive-toggle");
         let enabled = true;
-        const state = { w: 0, s: 0, a: 0, d: 0, up: 0, down: 0, left: 0, right: 0, brake: 0 };
+        const state = { w: false, s: false, a: false, d: false, up: false, down: false, left: false, right: false, stop: false };
         const keyMap = {
           KeyW: "w", KeyS: "s", KeyA: "a", KeyD: "d",
           ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
-          KeyI: "up", KeyK: "down", KeyJ: "left", KeyL: "right", KeyX: "brake",
+          KeyI: "up", KeyK: "down", KeyJ: "left", KeyL: "right", KeyX: "stop",
         };
         function pushState(resetFlag) {
-          const qs = Object.entries(state).map(([k, v]) => k + "=" + v).join("&")
-            + "&active=" + (enabled ? 1 : 0) + (resetFlag ? "&reset=1" : "");
-          fetch("http://127.0.0.1:8082/keys?" + qs, { mode: "no-cors" }).catch(() => {});
+          const payload = Object.assign({}, state, { reset: !!resetFlag });
+          fetch(API_BASE + "/keys", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }).catch(() => {});
         }
         hud.addEventListener("mousedown", (e) => e.stopPropagation());
         kbBtn.addEventListener("click", (e) => {
@@ -193,24 +202,24 @@ PIP_SNIPPET = """    <script async src="web_client.js"></script>
           kbBtn.textContent = enabled ? "键盘驾驶: 开" : "键盘驾驶: 关";
           kbBtn.style.background = enabled ? "#22c55e" : "#475569";
           kbBtn.style.color = enabled ? "#052e16" : "#e2e8f0";
-          if (!enabled) { Object.keys(state).forEach((k) => state[k] = 0); pushState(false); }
+          if (!enabled) { Object.keys(state).forEach((k) => state[k] = false); pushState(false); }
         });
         window.addEventListener("keydown", (e) => {
           if (!enabled || e.ctrlKey || e.metaKey || e.altKey) return;
           if (e.code === "KeyR") { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) pushState(true); return; }
           const k = keyMap[e.code]; if (!k) return;
           e.preventDefault(); e.stopImmediatePropagation();
-          if (state[k] !== 1) { state[k] = 1; pushState(false); }
+          if (!state[k]) { state[k] = true; pushState(false); }
         }, true);
         window.addEventListener("keyup", (e) => {
           if (!enabled) return;
           const k = keyMap[e.code]; if (!k) return;
           e.preventDefault(); e.stopImmediatePropagation();
-          if (state[k] !== 0) { state[k] = 0; pushState(false); }
+          if (state[k]) { state[k] = false; pushState(false); }
         }, true);
         window.addEventListener("blur", () => {
           let changed = false;
-          Object.keys(state).forEach((k) => { if (state[k] !== 0) { state[k] = 0; changed = true; } });
+          Object.keys(state).forEach((k) => { if (state[k]) { state[k] = false; changed = true; } });
           if (changed) pushState(false);
         });
       })();

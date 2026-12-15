@@ -431,9 +431,9 @@
 
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const IS_LOCAL = ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
-    // Optional: set REMOTE_SITE_URL / REMOTE_SITE_API once your Construction Site server is deployed
-    const REMOTE_SITE_URL = URL_PARAMS.get("site") || "";
-    const REMOTE_SITE_API = URL_PARAMS.get("api") || "";
+    // Production remote Construction Site server (Caddy HTTPS)
+    const REMOTE_SITE_URL = URL_PARAMS.get("site") || "https://sim.zeaho.site/";
+    const REMOTE_SITE_API = URL_PARAMS.get("api") || "https://sim.zeaho.site";
     const SITE_URL = REMOTE_SITE_URL || (IS_LOCAL ? "http://127.0.0.1:8081/" : "");
     const SITE_API = REMOTE_SITE_API || (IS_LOCAL ? "http://127.0.0.1:8082" : "");
     const HAS_LIVE_SITE = Boolean(SITE_URL && SITE_API);
