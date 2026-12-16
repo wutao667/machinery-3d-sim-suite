@@ -304,11 +304,12 @@ class SimPlugin(plugin.SimPlugin):
       self._set_act(model, data, f"{prefix}steer_r", steer_or_turn * 0.60)
       self._set_act(model, data, f"{prefix}blade_act", aux1_deg * 0.01)
       self._set_act(model, data, f"{prefix}ripper_act", math.radians(aux2_deg))
-    elif mid == "sunward_swe215erc":
+    elif mid in ("sunward_swe215erc", "doosan_dx60e"):
       v_lin = max(-2.5, min(2.5, speed_mps))
       v_diff = max(-1.0, min(1.0, steer_or_turn)) * 1.6
-      w_l = (v_lin - v_diff) / 0.34
-      w_r = (v_lin + v_diff) / 0.34
+      r_trk = 0.26 if mid == "doosan_dx60e" else 0.34
+      w_l = (v_lin - v_diff) / r_trk
+      w_r = (v_lin + v_diff) / r_trk
       for i in range(3):
         self._set_act(model, data, f"{prefix}drive_l{i}", w_l)
         self._set_act(model, data, f"{prefix}drive_r{i}", w_r)
