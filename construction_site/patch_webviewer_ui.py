@@ -130,8 +130,11 @@ PIP_SNIPPET = """    <!-- Real-time Resource Download Progress Tracker (hooks be
         let assetsDone = 0;
         const ASSETS_TOTAL = 29;
         let modelStarted = false;
-        let modelDone = false;
+        let modelChunksDone = 0;
+        let modelInflight = 0;
+        let sceneParsed = false;
         let finished = false;
+        const tStart = Date.now();
 
         function setProgress(val, text) {
           if (finished) return;
@@ -146,67 +149,81 @@ PIP_SNIPPET = """    <!-- Real-time Resource Download Progress Tracker (hooks be
           finished = true;
           bar.style.width = "100%";
           pctEl.textContent = "100%";
-          subEl.textContent = "加载完成，正在进入工地...";
-          setTimeout(() => {
+          subEl.textContent = "3D 场景渲染就绪，正在进入工地...";
+          // Wait 2 animation frames so the first WebGL2 3D frame is painted before fading out!
+          requestAnimationFrame(() => requestAnimationFrame(() => {
             if (hud) {
               hud.style.opacity = "0";
-              setTimeout(() => { hud.style.display = "none"; }, 360);
+              setTimeout(() => { hud.style.display = "none"; }, 320);
             }
-          }, 250);
+          }));
         }
 
-        // Smooth creeping progress during large single-file downloads (WASM & /model)
+        // Exact completion signal from MuJoCo WebViewer once BOTH /model download AND parseModelBuffer finish!
+        const origLog = console.log.bind(console);
+        console.log = function (...args) {
+          origLog(...args);
+          if (!finished && args.length > 0 && typeof args[0] === "string") {
+            const msg = args[0];
+            if (msg.startsWith("[model] downloaded") || msg.startsWith("[model] cache hit")) {
+              sceneParsed = true;
+              finishLoading();
+            }
+          }
+        };
+
+        // Smooth creeping progress during large downloads (WASM & /model chunks)
         const creepTimer = setInterval(() => {
           if (finished) { clearInterval(creepTimer); return; }
-          if (!wasmDone && progress < 34) {
-            setProgress(progress + 1.2);
-          } else if (modelStarted && !modelDone && progress < 94) {
-            setProgress(progress + 1.5);
+          if (!wasmDone && progress < 32) {
+            setProgress(progress + 1.0);
+          } else if (modelStarted && !sceneParsed && progress < 92) {
+            setProgress(progress + 0.9);
           }
-          const c = document.getElementById("canvas");
-          if (modelDone && c && c.width > 300 && c.height > 150) {
+          // Ultimate safety fallback (45s max) so HUD can never stay stuck if console format changes
+          if (Date.now() - tStart > 45000 && wasmDone && modelStarted && modelInflight === 0) {
             finishLoading();
             clearInterval(creepTimer);
           }
-        }, 350);
+        }, 400);
 
         // Transparent fetch observer (never alters or consumes response streams!)
         const origFetch = window.fetch.bind(window);
         window.fetch = function (input, init) {
           const url = typeof input === "string" ? input : (input && input.url) || "";
+          const isModelReq = url.includes("/model");
           if (url.includes("web_client.wasm")) {
-            setProgress(12, "① 正在下载 WebAssembly 渲染引擎...");
-          } else if (url.includes("/model") && url.includes("offset_bytes")) {
+            setProgress(10, "① 正在下载 WebAssembly 渲染引擎...");
+          } else if (isModelReq) {
             modelStarted = true;
-            setProgress(76, "③ 正在下载 3D 工地与机械物理模型...");
+            modelInflight++;
+            setProgress(Math.max(66, progress), "③ 正在下载 3D 工地与机械模型数据包...");
           }
           const p = origFetch(input, init);
-          p.then(() => {
+          p.then((resp) => {
             if (url.includes("web_client.wasm")) {
               wasmDone = true;
-              setProgress(38, "② 正在加载渲染着色器与材质 (0 / " + ASSETS_TOTAL + ")...");
+              setProgress(35, "② 正在加载渲染着色器与材质 (0 / " + ASSETS_TOTAL + ")...");
             } else if (url.includes("assets/")) {
               wasmDone = true;
               assetsDone = Math.min(ASSETS_TOTAL, assetsDone + 1);
-              const pVal = 38 + (assetsDone / ASSETS_TOTAL) * 36;
+              const pVal = 35 + (assetsDone / ASSETS_TOTAL) * 28;
               setProgress(pVal, "② 正在加载渲染着色器与材质 (" + assetsDone + " / " + ASSETS_TOTAL + ")...");
-            } else if (url.includes("/model") && url.includes("offset_bytes")) {
-              modelDone = true;
-              setProgress(96, "④ 正在初始化 3D 物理场景...");
+            } else if (isModelReq) {
+              modelInflight = Math.max(0, modelInflight - 1);
+              modelChunksDone++;
+              const mPct = Math.min(93, 66 + modelChunksDone * 7);
+              if (modelInflight === 0) {
+                setProgress(95, "④ 模型下载完成，正在解析 3D 网格与上传显卡...");
+              } else {
+                setProgress(mPct, "③ 正在下载 3D 工地与机械模型 (已完成 " + modelChunksDone + " 块)...");
+              }
             }
-          }).catch(() => {});
+          }).catch(() => {
+            if (isModelReq) modelInflight = Math.max(0, modelInflight - 1);
+          });
           return p;
         };
-
-        // Safety fallback: if cached model loads before fetch hook catches /model
-        const fallbackTimer = setInterval(() => {
-          if (finished) { clearInterval(fallbackTimer); return; }
-          const c = document.getElementById("canvas");
-          if (c && c.width > 300 && c.height > 150 && (modelDone || assetsDone >= ASSETS_TOTAL)) {
-            setTimeout(finishLoading, 600);
-            clearInterval(fallbackTimer);
-          }
-        }, 500);
       })();
     </script>
 
