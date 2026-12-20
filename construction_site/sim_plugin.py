@@ -180,10 +180,9 @@ class SimPlugin(plugin.SimPlugin):
   # Lightweight AGX Continuum Sand & Gravel State (shared world terrain + dump mounds)
   sand_pile: SoilStockpile | None = None
   gravel_pile: SoilStockpile | None = None
-  dump_sand_m3: float = 0.0
-  dump_gravel_m3: float = 0.0
-  dump_sand_xy: tuple[float, float] = (DUMP_BAY_XY[0], DUMP_BAY_XY[1] + 0.6)
-  dump_gravel_xy: tuple[float, float] = (DUMP_BAY_XY[0], DUMP_BAY_XY[1] - 0.6)
+  # Stationary ground-locked dump mounds (3 sand + 3 gravel: once placed on ground, XY NEVER moves!)
+  dump_sand_mounds: list[dict] = []
+  dump_gravel_mounds: list[dict] = []
   bucket_sand_qadr: int = -1
   bucket_gravel_qadr: int = -1
   exc_lg_sand_qadr: int = -1
@@ -192,8 +191,8 @@ class SimPlugin(plugin.SimPlugin):
   exc_sm_gravel_qadr: int = -1
   pour_sand_qadr: int = -1
   pour_gravel_qadr: int = -1
-  dump_sand_qadr: int = -1
-  dump_gravel_qadr: int = -1
+  dump_sand_qadrs: list[int] = []
+  dump_gravel_qadrs: list[int] = []
   soil_dof_indices: list[int] = []
 
   def _get_state(self, m: dict) -> MachineControlState:
@@ -230,8 +229,8 @@ class SimPlugin(plugin.SimPlugin):
         repose_deg=39.0,
         seed=23,
     )
-    self.dump_sand_m3 = 0.0
-    self.dump_gravel_m3 = 0.0
+    self.dump_sand_mounds = [{"vol": 0.0, "xy": None} for _ in range(3)]
+    self.dump_gravel_mounds = [{"vol": 0.0, "xy": None} for _ in range(3)]
 
   def _add_pile_visual_grid(self, world: mujoco.MjsBody, pile: SoilStockpile, mat_name: str) -> None:
     for i in range(pile.n):
@@ -442,8 +441,9 @@ class SimPlugin(plugin.SimPlugin):
     self._add_kinematic_visual_body(world, "exc_sm_gravel_fill", "exc_fill_small_vis", "gravel_mat")
     self._add_kinematic_visual_body(world, "pour_sand_stream", "pour_stream_vis", "sand_mat")
     self._add_kinematic_visual_body(world, "pour_gravel_stream", "pour_stream_vis", "gravel_mat")
-    self._add_kinematic_visual_body(world, "dump_sand_mound", "dump_mound_vis", "sand_mat")
-    self._add_kinematic_visual_body(world, "dump_gravel_mound", "dump_mound_vis", "gravel_mat")
+    for i in range(3):
+      self._add_kinematic_visual_body(world, f"dump_sand_mound_{i}", "dump_mound_vis", "sand_mat")
+      self._add_kinematic_visual_body(world, f"dump_gravel_mound_{i}", "dump_mound_vis", "gravel_mat")
 
     # Dynamically attach every machine in the active fleet!
     for m in self.fleet_machines:
@@ -505,8 +505,8 @@ class SimPlugin(plugin.SimPlugin):
       for st in self.machine_states.values():
         st.bucket_material = "empty"
         st.bucket_volume_m3 = 0.0
-      self.dump_sand_m3 = 0.0
-      self.dump_gravel_m3 = 0.0
+      self.dump_sand_mounds = [{"vol": 0.0, "xy": None} for _ in range(3)]
+      self.dump_gravel_mounds = [{"vol": 0.0, "xy": None} for _ in range(3)]
       mujoco.mj_resetData(model, data)
 
     # Cache soil joint qpos addresses and exact DOF indices (for multi-machine-safe qvel zeroing)
@@ -522,8 +522,8 @@ class SimPlugin(plugin.SimPlugin):
     self.exc_sm_gravel_qadr = _jnt_qadr("exc_sm_gravel_fill_free")
     self.pour_sand_qadr = _jnt_qadr("pour_sand_stream_free")
     self.pour_gravel_qadr = _jnt_qadr("pour_gravel_stream_free")
-    self.dump_sand_qadr = _jnt_qadr("dump_sand_mound_free")
-    self.dump_gravel_qadr = _jnt_qadr("dump_gravel_mound_free")
+    self.dump_sand_qadrs = [_jnt_qadr(f"dump_sand_mound_{i}_free") for i in range(3)]
+    self.dump_gravel_qadrs = [_jnt_qadr(f"dump_gravel_mound_{i}_free") for i in range(3)]
 
     soil_dofs: list[int] = []
     for pile in (self.sand_pile, self.gravel_pile):
@@ -547,8 +547,12 @@ class SimPlugin(plugin.SimPlugin):
         "exc_sm_gravel_fill_free",
         "pour_sand_stream_free",
         "pour_gravel_stream_free",
-        "dump_sand_mound_free",
-        "dump_gravel_mound_free",
+        "dump_sand_mound_0_free",
+        "dump_sand_mound_1_free",
+        "dump_sand_mound_2_free",
+        "dump_gravel_mound_0_free",
+        "dump_gravel_mound_1_free",
+        "dump_gravel_mound_2_free",
     ):
       jid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, jname)
       if jid >= 0:
@@ -1115,11 +1119,9 @@ class SimPlugin(plugin.SimPlugin):
           dv_pour = min(st.bucket_volume_m3, pour_rate * dt)
           st.bucket_volume_m3 = max(0.0, st.bucket_volume_m3 - dv_pour)
           if st.bucket_material == "sand":
-            self.dump_sand_m3 += dv_pour
-            self.dump_sand_xy = (float(edge_pos[0]), float(edge_pos[1]))
+            self._deposit_dump_mound(self.dump_sand_mounds, float(edge_pos[0]), float(edge_pos[1]), dv_pour)
           elif st.bucket_material == "gravel":
-            self.dump_gravel_m3 += dv_pour
-            self.dump_gravel_xy = (float(edge_pos[0]), float(edge_pos[1]))
+            self._deposit_dump_mound(self.dump_gravel_mounds, float(edge_pos[0]), float(edge_pos[1]), dv_pour)
           if st.bucket_volume_m3 <= 0.005:
             st.bucket_volume_m3 = 0.0
             st.bucket_material = "empty"
@@ -1170,21 +1172,40 @@ class SimPlugin(plugin.SimPlugin):
     if self.gravel_pile is not None:
       self.gravel_pile.sync_to_data(data)
 
-    if self.dump_sand_m3 > 0.05:
-      frac_s = min(1.0, (self.dump_sand_m3 / 3.5) ** 0.45)
-      self._set_free_pose(data, self.dump_sand_qadr, (self.dump_sand_xy[0], self.dump_sand_xy[1], -1.55 + 1.55 * frac_s))
-    else:
-      self._set_free_pose(data, self.dump_sand_qadr, hidden)
+    for mound, qadr in zip(self.dump_sand_mounds, self.dump_sand_qadrs):
+      if mound["vol"] > 0.03 and mound["xy"] is not None:
+        frac = min(1.0, (mound["vol"] / 3.5) ** 0.45)
+        self._set_free_pose(data, qadr, (mound["xy"][0], mound["xy"][1], -1.55 + 1.55 * frac))
+      else:
+        self._set_free_pose(data, qadr, hidden)
 
-    if self.dump_gravel_m3 > 0.05:
-      frac_g = min(1.0, (self.dump_gravel_m3 / 3.5) ** 0.45)
-      self._set_free_pose(data, self.dump_gravel_qadr, (self.dump_gravel_xy[0], self.dump_gravel_xy[1], -1.55 + 1.55 * frac_g))
-    else:
-      self._set_free_pose(data, self.dump_gravel_qadr, hidden)
+    for mound, qadr in zip(self.dump_gravel_mounds, self.dump_gravel_qadrs):
+      if mound["vol"] > 0.03 and mound["xy"] is not None:
+        frac = min(1.0, (mound["vol"] / 3.5) ** 0.45)
+        self._set_free_pose(data, qadr, (mound["xy"][0], mound["xy"][1], -1.55 + 1.55 * frac))
+      else:
+        self._set_free_pose(data, qadr, hidden)
 
     # Zero ONLY kinematic soil DOF velocities so gravity never moves terrain cells
     if self.soil_dof_indices:
       data.qvel[self.soil_dof_indices] = 0.0
+
+  def _deposit_dump_mound(self, mounds: list[dict], px: float, py: float, dv: float) -> None:
+    """Deposit dumped soil into a ground-locked stationary mound (never dragged by moving machines!)."""
+    # 1. If an existing stationary mound is within 3.2 m, grow it in place without moving its XY
+    for m in mounds:
+      if m["xy"] is not None and math.hypot(m["xy"][0] - px, m["xy"][1] - py) <= 3.2:
+        m["vol"] += dv
+        return
+    # 2. Otherwise claim the next unused mound slot and lock its XY permanently to the ground!
+    for m in mounds:
+      if m["xy"] is None:
+        m["xy"] = (px, py)
+        m["vol"] = dv
+        return
+    # 3. If all 3 slots are occupied, add to the nearest stationary mound (still never moving its XY!)
+    nearest = min(mounds, key=lambda m: math.hypot(m["xy"][0] - px, m["xy"][1] - py))
+    nearest["vol"] += dv
 
   @messages.handler
   def on_post_step(self, event: messages.PostStepEvent) -> None:
