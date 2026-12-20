@@ -233,8 +233,10 @@ def build_doosan_dx60e() -> dict[str, bpy.types.Collection]:
   kit.clear_scene()
   col_under = bpy.data.collections.new("undercarriage")
   col_house = bpy.data.collections.new("upper_house")
-  col_arm = bpy.data.collections.new("boom_arm_bucket")
-  for c in (col_under, col_house, col_arm):
+  col_boom = bpy.data.collections.new("boom")
+  col_stick = bpy.data.collections.new("stick")
+  col_bucket = bpy.data.collections.new("bucket")
+  for c in (col_under, col_house, col_boom, col_stick, col_bucket):
     bpy.context.scene.collection.children.link(c)
 
   # =========================================================================
@@ -390,52 +392,52 @@ def build_doosan_dx60e() -> dict[str, bpy.types.Collection]:
       (0.84, 1.10), (1.16, 1.12), (1.92, 2.52), (3.44, 3.44),
       (3.52, 3.74), (1.72, 3.04), (1.42, 2.74), (0.78, 1.38),
   ]
-  kit.add_extruded_poly("main_boom", boom_poly, Y_ARM, 0.26, "M_DOOSAN_ORANGE", bevel=0.022, col=col_arm)
-  kit.add_cyl("pin_boom_foot", P_FOOT, 0.095, 0.44, "M_DARK_STEEL", axis="Y", segs=20, col=col_arm)
-  kit.add_cyl("pin_boom_stick", P_STICK, 0.095, 0.42, "M_DARK_STEEL", axis="Y", segs=20, col=col_arm)
+  kit.add_extruded_poly("main_boom", boom_poly, Y_ARM, 0.26, "M_DOOSAN_ORANGE", bevel=0.022, col=col_boom)
+  kit.add_cyl("pin_boom_foot", P_FOOT, 0.095, 0.44, "M_DARK_STEEL", axis="Y", segs=20, col=col_boom)
+  kit.add_cyl("pin_boom_stick", P_STICK, 0.095, 0.42, "M_DARK_STEEL", axis="Y", segs=20, col=col_boom)
 
   # Crisp DOOSAN decals on BOTH flanks of the upper boom!
   boom_ang = -math.atan2(3.58 - 2.86, 3.40 - 1.75)  # aligned cleanly with upper boom slope
-  add_oriented_decal("decal_doosan_r", (2.56, Y_ARM - 0.138, 3.24), (0.86, 0.012, 0.18), (0, boom_ang, 0), "M_DECAL_DOOSAN", col=col_arm)
-  add_oriented_decal("decal_doosan_l", (2.56, Y_ARM + 0.138, 3.24), (0.86, 0.012, 0.18), (0, -boom_ang, math.pi), "M_DECAL_DOOSAN", col=col_arm)
+  add_oriented_decal("decal_doosan_r", (2.56, Y_ARM - 0.138, 3.24), (0.86, 0.012, 0.18), (0, boom_ang, 0), "M_DECAL_DOOSAN", col=col_boom)
+  add_oriented_decal("decal_doosan_l", (2.56, Y_ARM + 0.138, 3.24), (0.86, 0.012, 0.18), (0, -boom_ang, math.pi), "M_DECAL_DOOSAN", col=col_boom)
 
   # Signature Single Central Front Boom Lift Cylinder + Protective Front Guard (prominent & clean!)
-  kit.add_tube("boom_cyl_barrel", (1.16, Y_ARM, 0.96), (1.54, Y_ARM, 1.76), 0.068, "M_DARK_STEEL", segs=18, col=col_arm)
-  kit.add_box("boom_cyl_guard", (1.42, Y_ARM, 1.38), (0.04, 0.18, 0.84), "M_DARK_STEEL", rot=(0, -0.43, 0), bevel=0.008, col=col_arm)
-  kit.add_tube("boom_cyl_rod", (1.52, Y_ARM, 1.72), (1.84, Y_ARM, 2.40), 0.042, "M_CHROME", segs=16, col=col_arm)
-  kit.add_cyl("boom_cyl_pin_bot", (1.16, Y_ARM, 0.96), 0.06, 0.28, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
-  kit.add_cyl("boom_cyl_pin_top", (1.84, Y_ARM, 2.40), 0.065, 0.30, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
+  kit.add_tube("boom_cyl_barrel", (1.16, Y_ARM, 0.96), (1.54, Y_ARM, 1.76), 0.068, "M_DARK_STEEL", segs=18, col=col_boom)
+  kit.add_box("boom_cyl_guard", (1.42, Y_ARM, 1.38), (0.04, 0.18, 0.84), "M_DARK_STEEL", rot=(0, -0.43, 0), bevel=0.008, col=col_boom)
+  kit.add_tube("boom_cyl_rod", (1.52, Y_ARM, 1.72), (1.84, Y_ARM, 2.40), 0.042, "M_CHROME", segs=16, col=col_boom)
+  kit.add_cyl("boom_cyl_pin_bot", (1.16, Y_ARM, 0.96), 0.06, 0.28, "M_DARK_STEEL", axis="Y", segs=16, col=col_boom)
+  kit.add_cyl("boom_cyl_pin_top", (1.84, Y_ARM, 2.40), 0.065, 0.30, "M_DARK_STEEL", axis="Y", segs=16, col=col_boom)
 
   # Top-Mounted Stick Cylinder (barrel + mirror-chrome piston rod)
-  kit.add_tube("stick_cyl_barrel", (1.72, Y_ARM, 3.04), (2.66, Y_ARM, 3.52), 0.064, "M_DARK_STEEL", segs=18, col=col_arm)
-  kit.add_tube("stick_cyl_rod", (2.62, Y_ARM, 3.50), (3.54, Y_ARM, 3.96), 0.038, "M_CHROME", segs=16, col=col_arm)
-  kit.add_cyl("stick_cyl_pin_a", (1.72, Y_ARM, 3.04), 0.06, 0.26, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
-  kit.add_cyl("stick_cyl_pin_b", (3.54, Y_ARM, 3.96), 0.065, 0.30, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
+  kit.add_tube("stick_cyl_barrel", (1.72, Y_ARM, 3.04), (2.66, Y_ARM, 3.52), 0.064, "M_DARK_STEEL", segs=18, col=col_boom)
+  kit.add_tube("stick_cyl_rod", (2.62, Y_ARM, 3.50), (3.54, Y_ARM, 3.96), 0.038, "M_CHROME", segs=16, col=col_boom)
+  kit.add_cyl("stick_cyl_pin_a", (1.72, Y_ARM, 3.04), 0.06, 0.26, "M_DARK_STEEL", axis="Y", segs=16, col=col_boom)
+  kit.add_cyl("stick_cyl_pin_b", (3.54, Y_ARM, 3.96), 0.065, 0.30, "M_DARK_STEEL", axis="Y", segs=16, col=col_boom)
   # Hydraulic hardlines & flexible hoses along boom spine
   for hy in (-0.09, 0.09):
-    kit.add_tube(f"boom_hose_a_{hy}", (0.98, Y_ARM + hy, 1.48), (1.68, Y_ARM + hy, 2.98), 0.018, "M_DARK_STEEL", segs=10, col=col_arm)
-    kit.add_tube(f"boom_hose_b_{hy}", (1.68, Y_ARM + hy, 2.98), (3.32, Y_ARM + hy, 3.70), 0.018, "M_DARK_STEEL", segs=10, col=col_arm)
+    kit.add_tube(f"boom_hose_a_{hy}", (0.98, Y_ARM + hy, 1.48), (1.68, Y_ARM + hy, 2.98), 0.018, "M_DARK_STEEL", segs=10, col=col_boom)
+    kit.add_tube(f"boom_hose_b_{hy}", (1.68, Y_ARM + hy, 2.98), (3.32, Y_ARM + hy, 3.70), 0.018, "M_DARK_STEEL", segs=10, col=col_boom)
 
   # Dipper Stick (spans P_STICK=(3.42, 3.62) & top lug (3.54, 3.96) cleanly down to P_QC_F=(2.38, 1.56)!)
   stick_poly = [
       (3.26, 3.56), (3.54, 4.02), (3.70, 3.72),
       (2.50, 1.50), (2.26, 1.58),
   ]
-  kit.add_extruded_poly("dipper_stick", stick_poly, Y_ARM, 0.21, "M_DOOSAN_ORANGE", bevel=0.018, col=col_arm)
-  kit.add_cyl("pin_stick_tip", P_QC_F, 0.075, 0.36, "M_DARK_STEEL", axis="Y", segs=18, col=col_arm)
+  kit.add_extruded_poly("dipper_stick", stick_poly, Y_ARM, 0.21, "M_DOOSAN_ORANGE", bevel=0.018, col=col_stick)
+  kit.add_cyl("pin_stick_tip", P_QC_F, 0.075, 0.36, "M_DARK_STEEL", axis="Y", segs=18, col=col_stick)
 
   # Bucket Curl Cylinder (mounted on front spine of stick) + 4-Bar Linkage (100% solid!)
-  kit.add_tube("bkt_cyl_barrel", (3.52, Y_ARM, 3.44), (3.12, Y_ARM, 2.48), 0.058, "M_DARK_STEEL", segs=16, col=col_arm)
-  kit.add_tube("bkt_cyl_rod", (3.14, Y_ARM, 2.52), P_RK, 0.036, "M_CHROME", segs=16, col=col_arm)
-  kit.add_cyl("pin_bkt_cyl_base", (3.52, Y_ARM, 3.44), 0.055, 0.26, "M_DARK_STEEL", axis="Y", segs=14, col=col_arm)
+  kit.add_tube("bkt_cyl_barrel", (3.52, Y_ARM, 3.44), (3.12, Y_ARM, 2.48), 0.058, "M_DARK_STEEL", segs=16, col=col_stick)
+  kit.add_tube("bkt_cyl_rod", (3.14, Y_ARM, 2.52), P_RK, 0.036, "M_CHROME", segs=16, col=col_stick)
+  kit.add_cyl("pin_bkt_cyl_base", (3.52, Y_ARM, 3.44), 0.055, 0.26, "M_DARK_STEEL", axis="Y", segs=14, col=col_stick)
   for sy in (Y_ARM - 0.13, Y_ARM + 0.13):
     # Rocker guide links from stick side boss to cylinder tip P_RK
-    kit.add_tube(f"rocker_{sy}", (2.66, sy, 2.12), (P_RK.x, sy, P_RK.z), 0.036, "M_BUCKET_STEEL", segs=12, col=col_arm)
+    kit.add_tube(f"rocker_{sy}", (2.66, sy, 2.12), (P_RK.x, sy, P_RK.z), 0.036, "M_BUCKET_STEEL", segs=12, col=col_stick)
     # Dogbone H-link from P_RK directly to quick-coupler rear pin P_QC_R!
-    kit.add_tube(f"hlink_{sy}", (P_RK.x, sy, P_RK.z), (P_QC_R.x, sy, P_QC_R.z), 0.042, "M_BUCKET_STEEL", segs=12, col=col_arm)
-  kit.add_cyl("pin_rocker_stick", (2.66, Y_ARM, 2.12), 0.055, 0.34, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
-  kit.add_cyl("pin_rocker_tip", P_RK, 0.062, 0.36, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
-  kit.add_cyl("pin_qc_rear", P_QC_R, 0.068, 0.36, "M_DARK_STEEL", axis="Y", segs=18, col=col_arm)
+    kit.add_tube(f"hlink_{sy}", (P_RK.x, sy, P_RK.z), (P_QC_R.x, sy, P_QC_R.z), 0.042, "M_BUCKET_STEEL", segs=12, col=col_bucket)
+  kit.add_cyl("pin_rocker_stick", (2.66, Y_ARM, 2.12), 0.055, 0.34, "M_DARK_STEEL", axis="Y", segs=16, col=col_stick)
+  kit.add_cyl("pin_rocker_tip", P_RK, 0.062, 0.36, "M_DARK_STEEL", axis="Y", segs=16, col=col_stick)
+  kit.add_cyl("pin_qc_rear", P_QC_R, 0.068, 0.36, "M_DARK_STEEL", axis="Y", segs=18, col=col_bucket)
 
   # --- Heavy Cast-Steel Hydraulic Quick-Coupler (快换接头, matches 15a4 / 659a / 793c!) ---
   P_BKT_A = Vector((2.26, Y_ARM, 1.14))  # Bucket front pin
@@ -444,44 +446,46 @@ def build_doosan_dx60e() -> dict[str, bpy.types.Collection]:
       (2.28, 1.62), (2.74, 1.54), (2.66, 1.04), (2.18, 1.08),
   ]
   for sy in (Y_ARM - 0.11, Y_ARM + 0.11):
-    kit.add_extruded_poly(f"qc_cheek_{sy}", qc_poly, sy, 0.065, "M_BUCKET_STEEL", bevel=0.012, col=col_arm)
+    kit.add_extruded_poly(f"qc_cheek_{sy}", qc_poly, sy, 0.065, "M_BUCKET_STEEL", bevel=0.012, col=col_bucket)
   # Solid quick-coupler center housing + rear safety hook + bottom dual bucket pins
-  kit.add_box("qc_core", (2.46, Y_ARM, 1.34), (0.34, 0.18, 0.34), "M_BUCKET_STEEL", rot=(0, 0.20, 0), bevel=0.018, col=col_arm)
-  kit.add_cyl("pin_bkt_a", P_BKT_A, 0.068, 0.36, "M_DARK_STEEL", axis="Y", segs=18, col=col_arm)
-  kit.add_cyl("pin_bkt_b", P_BKT_B, 0.068, 0.36, "M_DARK_STEEL", axis="Y", segs=18, col=col_arm)
+  kit.add_box("qc_core", (2.46, Y_ARM, 1.34), (0.34, 0.18, 0.34), "M_BUCKET_STEEL", rot=(0, 0.20, 0), bevel=0.018, col=col_bucket)
+  kit.add_cyl("pin_bkt_a", P_BKT_A, 0.068, 0.36, "M_DARK_STEEL", axis="Y", segs=18, col=col_bucket)
+  kit.add_cyl("pin_bkt_b", P_BKT_B, 0.068, 0.36, "M_DARK_STEEL", axis="Y", segs=18, col=col_bucket)
   # Auxiliary hydraulic hoses curving from stick down to quick-coupler
-  kit.add_tube("qc_aux_hose_1", (2.76, Y_ARM + 0.14, 2.38), (2.46, Y_ARM + 0.16, 1.52), 0.016, "M_DARK_STEEL", segs=10, col=col_arm)
+  kit.add_tube("qc_aux_hose_1", (2.76, Y_ARM + 0.14, 2.38), (2.46, Y_ARM + 0.16, 1.52), 0.016, "M_DARK_STEEL", segs=10, col=col_stick)
 
   # --- Watertight Narrow 3-Tooth Trenching Bucket (100% Welded to P_BKT_A & P_BKT_B!) ---
   BKT_W = 0.44  # Authentic narrow trenching bucket width
   # Heavy twin mounting ears welded directly onto top of bucket shell & wrapping P_BKT_A/B
   ear_poly = [(2.16, 1.20), (2.64, 1.16), (2.62, 0.86), (2.10, 0.90)]
   for sy in (Y_ARM - 0.135, Y_ARM + 0.135):
-    kit.add_extruded_poly(f"bkt_ear_{sy}", ear_poly, sy, 0.055, "M_BUCKET_STEEL", bevel=0.01, col=col_arm)
+    kit.add_extruded_poly(f"bkt_ear_{sy}", ear_poly, sy, 0.055, "M_BUCKET_STEEL", bevel=0.01, col=col_bucket)
   # Continuous watertight curved bucket back/floor shell (opening faces forward-down toward blade)
   bkt_curve = [
       (2.14, 1.00), (2.56, 0.96), (2.68, 0.72), (2.64, 0.44),
       (2.44, 0.24), (2.16, 0.22), (1.92, 0.34),
   ]
-  kit.add_curved_shell("bucket_shell", bkt_curve, 0.055, Y_ARM, BKT_W, "M_BUCKET_STEEL", col=col_arm)
+  kit.add_curved_shell("bucket_shell", bkt_curve, 0.055, Y_ARM, BKT_W, "M_BUCKET_STEEL", col=col_bucket)
   # Watertight thick side cheek walls + beveled side cutters
   side_poly = [
       (2.14, 1.00), (2.56, 0.96), (2.68, 0.72), (2.64, 0.44),
       (2.44, 0.24), (2.16, 0.22), (1.92, 0.34), (2.06, 0.66),
   ]
   for sy in (Y_ARM - BKT_W * 0.5 + 0.025, Y_ARM + BKT_W * 0.5 - 0.025):
-    kit.add_extruded_poly(f"bkt_side_{sy}", side_poly, sy, 0.048, "M_BUCKET_STEEL", bevel=0.008, col=col_arm)
+    kit.add_extruded_poly(f"bkt_side_{sy}", side_poly, sy, 0.048, "M_BUCKET_STEEL", bevel=0.008, col=col_bucket)
   # Heavy cutting lip + 3 forged digging teeth (exact 3-tooth narrow bucket from photo 15a4!)
-  kit.add_box("bkt_lip", (1.92, Y_ARM, 0.34), (0.14, BKT_W + 0.02, 0.055), "M_CW_SCUFFED", rot=(0, -0.45, 0), bevel=0.008, col=col_arm)
+  kit.add_box("bkt_lip", (1.92, Y_ARM, 0.34), (0.14, BKT_W + 0.02, 0.055), "M_CW_SCUFFED", rot=(0, -0.45, 0), bevel=0.008, col=col_bucket)
   for ty in (-0.15, 0.0, 0.15):
-    kit.add_box(f"bkt_tooth_{ty}", (1.79, Y_ARM + ty, 0.40), (0.20, 0.068, 0.052), "M_CW_SCUFFED", rot=(0, -0.45, 0), bevel=0.012, col=col_arm)
+    kit.add_box(f"bkt_tooth_{ty}", (1.79, Y_ARM + ty, 0.40), (0.20, 0.068, 0.052), "M_CW_SCUFFED", rot=(0, -0.45, 0), bevel=0.012, col=col_bucket)
   # Forged rear lifting eye hook on back spine of bucket (from photo 793c!)
-  kit.add_box("bkt_lift_hook", (2.71, Y_ARM, 0.64), (0.11, 0.045, 0.14), "M_DARK_STEEL", bevel=0.012, col=col_arm)
+  kit.add_box("bkt_lift_hook", (2.71, Y_ARM, 0.64), (0.11, 0.045, 0.14), "M_DARK_STEEL", bevel=0.012, col=col_bucket)
 
   return {
       "undercarriage": col_under,
       "upper_house": col_house,
-      "boom_arm_bucket": col_arm,
+      "boom": col_boom,
+      "stick": col_stick,
+      "bucket": col_bucket,
   }
 
 
@@ -587,7 +591,7 @@ def main() -> None:
   all_export = []
   for bname, col in cols.items():
     all_export.extend(
-        kit.bake_body_preserving_native_mats(col, bname, BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.22, res=1024)
+        kit.bake_body_preserving_native_mats(col, bname, BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.22, res=512)
     )
   kit.export_glb_and_render_preview(all_export, GLB_OUT, PREVIEW_OUT, cam_dist=8.6, target_z=1.75)
   render_rear_qa(PREVIEW_REAR_OUT, cam_dist=7.6, target_z=1.50)

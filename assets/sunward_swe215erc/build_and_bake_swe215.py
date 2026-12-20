@@ -56,8 +56,10 @@ def build_swe215() -> dict[str, bpy.types.Collection]:
   kit.clear_scene()
   col_under = bpy.data.collections.new("undercarriage")
   col_house = bpy.data.collections.new("upper_house")
-  col_arm = bpy.data.collections.new("boom_arm_bucket")
-  for c in (col_under, col_house, col_arm):
+  col_boom = bpy.data.collections.new("boom")
+  col_stick = bpy.data.collections.new("stick")
+  col_bucket = bpy.data.collections.new("bucket")
+  for c in (col_under, col_house, col_boom, col_stick, col_bucket):
     bpy.context.scene.collection.children.link(c)
 
   # --- 1. Undercarriage ---
@@ -125,74 +127,80 @@ def build_swe215() -> dict[str, bpy.types.Collection]:
       (0.15, 1.36), (0.68, 1.36), (2.75, 3.85), (4.92, 4.16),
       (5.05, 4.55), (2.55, 4.62), (0.05, 1.85),
   ]
-  kit.add_extruded_poly("main_boom", boom_poly, Y_ARM, 0.42, "M_RESCUE_ORANGE", bevel=0.03, col=col_arm)
+  kit.add_extruded_poly("main_boom", boom_poly, Y_ARM, 0.42, "M_RESCUE_ORANGE", bevel=0.03, col=col_boom)
   # Solid clevis pivot bosses at boom foot & boom-to-stick joint
-  kit.add_cyl("pin_boom_foot", P_FOOT, 0.14, 0.56, "M_DARK_STEEL", axis="Y", segs=20, col=col_arm)
-  kit.add_cyl("pin_boom_stick", P_STICK, 0.14, 0.56, "M_DARK_STEEL", axis="Y", segs=20, col=col_arm)
+  kit.add_cyl("pin_boom_foot", P_FOOT, 0.14, 0.56, "M_DARK_STEEL", axis="Y", segs=20, col=col_boom)
+  kit.add_cyl("pin_boom_stick", P_STICK, 0.14, 0.56, "M_DARK_STEEL", axis="Y", segs=20, col=col_boom)
 
   # Twin Boom Lift Cylinders (with mirror M_CHROME rods cleanly pinned into boom side lugs!)
   for sy in (Y_ARM - 0.28, Y_ARM + 0.28):
-    kit.add_tube(f"boom_cyl_{sy}", (0.85, sy, 1.38), (1.72, sy, 2.52), 0.09, "M_RESCUE_ORANGE", segs=16, col=col_arm)
-    kit.add_tube(f"boom_rod_{sy}", (1.66, sy, 2.45), (2.22, sy, 3.22), 0.055, "M_CHROME", segs=16, col=col_arm)
-    kit.add_cyl(f"boom_cpin_{sy}", (2.22, sy, 3.22), 0.09, 0.14, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
+    kit.add_tube(f"boom_cyl_{sy}", (0.85, sy, 1.38), (1.72, sy, 2.52), 0.09, "M_RESCUE_ORANGE", segs=16, col=col_boom)
+    kit.add_tube(f"boom_rod_{sy}", (1.66, sy, 2.45), (2.22, sy, 3.22), 0.055, "M_CHROME", segs=16, col=col_boom)
+    kit.add_cyl(f"boom_cpin_{sy}", (2.22, sy, 3.22), 0.09, 0.14, "M_DARK_STEEL", axis="Y", segs=16, col=col_boom)
 
   # Stick Cylinder along top spine of boom
-  kit.add_tube("stick_cyl", (2.15, Y_ARM, 4.42), (3.85, Y_ARM, 4.76), 0.095, "M_RESCUE_ORANGE", segs=16, col=col_arm)
-  kit.add_tube("stick_rod", (3.80, Y_ARM, 4.75), (5.05, Y_ARM, 4.98), 0.058, "M_CHROME", segs=16, col=col_arm)
+  kit.add_tube("stick_cyl", (2.15, Y_ARM, 4.42), (3.85, Y_ARM, 4.76), 0.095, "M_RESCUE_ORANGE", segs=16, col=col_boom)
+  kit.add_tube("stick_rod", (3.80, Y_ARM, 4.75), (5.05, Y_ARM, 4.98), 0.058, "M_CHROME", segs=16, col=col_boom)
   # Hydraulic hoses along boom spine
   for hy in (-0.12, 0.12):
-    kit.add_tube(f"hose_{hy}", (0.75, Y_ARM + hy, 2.28), (2.52, Y_ARM + hy, 4.70), 0.028, "M_DARK_STEEL", segs=10, col=col_arm)
+    kit.add_tube(f"hose_{hy}", (0.75, Y_ARM + hy, 2.28), (2.52, Y_ARM + hy, 4.70), 0.028, "M_DARK_STEEL", segs=10, col=col_boom)
 
   # Dipper Stick (cleanly spans P_STICK=(4.88,4.38) down to P_BKT=(4.95,1.42)!)
   stick_poly = [(4.66, 4.35), (5.05, 5.04), (5.34, 4.42), (5.16, 1.36), (4.76, 1.36)]
-  kit.add_extruded_poly("dipper_stick", stick_poly, Y_ARM, 0.32, "M_RESCUE_ORANGE", bevel=0.025, col=col_arm)
-  kit.add_cyl("pin_stick_top", (5.05, Y_ARM, 4.98), 0.10, 0.44, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
-  kit.add_cyl("pin_stick_bkt", P_BKT, 0.11, 0.56, "M_DARK_STEEL", axis="Y", segs=18, col=col_arm)
+  kit.add_extruded_poly("dipper_stick", stick_poly, Y_ARM, 0.32, "M_RESCUE_ORANGE", bevel=0.025, col=col_stick)
+  kit.add_cyl("pin_stick_top", (5.05, Y_ARM, 4.98), 0.10, 0.44, "M_DARK_STEEL", axis="Y", segs=16, col=col_stick)
+  kit.add_cyl("pin_stick_bkt", P_BKT, 0.11, 0.56, "M_DARK_STEEL", axis="Y", segs=18, col=col_stick)
 
   # Bucket Curl Cylinder + Rocker Link + Dogbone H-Link (100% physically joined!)
-  kit.add_tube("bkt_cyl", (5.26, Y_ARM, 4.32), (5.28, Y_ARM, 2.68), 0.085, "M_RESCUE_ORANGE", segs=16, col=col_arm)
-  kit.add_tube("bkt_rod", (5.28, Y_ARM, 2.74), (5.34, Y_ARM, 1.92), 0.052, "M_CHROME", segs=16, col=col_arm)
+  kit.add_tube("bkt_cyl", (5.26, Y_ARM, 4.32), (5.28, Y_ARM, 2.68), 0.085, "M_RESCUE_ORANGE", segs=16, col=col_stick)
+  kit.add_tube("bkt_rod", (5.28, Y_ARM, 2.74), (5.34, Y_ARM, 1.92), 0.052, "M_CHROME", segs=16, col=col_stick)
   # Rocker guide links (from stick back to bucket cylinder tip)
   for sy in (Y_ARM - 0.19, Y_ARM + 0.19):
-    kit.add_tube(f"rocker_{sy}", (4.96, sy, 2.02), (5.34, sy, 1.92), 0.045, "M_DARK_STEEL", segs=12, col=col_arm)
+    kit.add_tube(f"rocker_{sy}", (4.96, sy, 2.02), (5.34, sy, 1.92), 0.045, "M_DARK_STEEL", segs=12, col=col_stick)
     # H-Link connecting cylinder tip directly to bucket upper ear!
-    kit.add_tube(f"hlink_{sy}", (5.34, sy, 1.92), (5.42, sy, 1.38), 0.05, "M_BUCKET_STEEL", segs=12, col=col_arm)
-  kit.add_cyl("pin_rocker", (5.34, Y_ARM, 1.92), 0.08, 0.50, "M_DARK_STEEL", axis="Y", segs=16, col=col_arm)
-  kit.add_cyl("pin_bkt_ear2", (5.42, Y_ARM, 1.38), 0.09, 0.54, "M_DARK_STEEL", axis="Y", segs=18, col=col_arm)
+    kit.add_tube(f"hlink_{sy}", (5.34, sy, 1.92), (5.42, sy, 1.38), 0.05, "M_BUCKET_STEEL", segs=12, col=col_bucket)
+  kit.add_cyl("pin_rocker", (5.34, Y_ARM, 1.92), 0.08, 0.50, "M_DARK_STEEL", axis="Y", segs=16, col=col_stick)
+  kit.add_cyl("pin_bkt_ear2", (5.42, Y_ARM, 1.38), 0.09, 0.54, "M_DARK_STEEL", axis="Y", segs=18, col=col_bucket)
 
   # --- 4. WATERTIGHT Curved 1.1 m^3 Rock Bucket Welded Solidly onto P_BKT & Ear2! ---
   W_BKT = 1.14
   # Dual heavy mounting ears welded directly onto top of bucket shell around P_BKT (4.95, 1.42) & (5.42, 1.38)!
   ear_poly = [(4.78, 1.18), (5.58, 1.15), (5.56, 1.54), (4.82, 1.58)]
   for sy in (Y_ARM - 0.22, Y_ARM + 0.22):
-    kit.add_extruded_poly(f"bkt_ear_{sy}", ear_poly, sy, 0.075, "M_BUCKET_STEEL", bevel=0.012, col=col_arm)
+    kit.add_extruded_poly(f"bkt_ear_{sy}", ear_poly, sy, 0.075, "M_BUCKET_STEEL", bevel=0.012, col=col_bucket)
   # Heavy top hanger box beam uniting the ears and bucket top
-  kit.add_box("bkt_hanger_beam", (5.18, Y_ARM, 1.20), (0.86, W_BKT, 0.16), "M_BUCKET_STEEL", bevel=0.015, col=col_arm)
+  kit.add_box("bkt_hanger_beam", (5.18, Y_ARM, 1.20), (0.86, W_BKT, 0.16), "M_BUCKET_STEEL", bevel=0.015, col=col_bucket)
 
   # Continuous watertight curved bucket back + bottom shell (from top beam down around curve to front cutting lip!)
   shell_curve = [
       (5.52, 1.24), (5.78, 1.04), (5.88, 0.72), (5.80, 0.36),
       (5.54, 0.14), (5.12, 0.10), (4.58, 0.12),
   ]
-  kit.add_curved_shell("bkt_shell", shell_curve, 0.09, Y_ARM, W_BKT, "M_BUCKET_STEEL", col=col_arm)
+  kit.add_curved_shell("bkt_shell", shell_curve, 0.09, Y_ARM, W_BKT, "M_BUCKET_STEEL", col=col_bucket)
 
   # Closed left & right bucket side cheeks matching the exact shell curve!
   cheek_poly = shell_curve + [(4.66, 0.58), (4.84, 1.20)]
   for sy in (Y_ARM - W_BKT * 0.5, Y_ARM + W_BKT * 0.5):
-    kit.add_extruded_poly(f"bkt_cheek_{sy}", cheek_poly, sy, 0.08, "M_BUCKET_STEEL", bevel=0.012, col=col_arm)
+    kit.add_extruded_poly(f"bkt_cheek_{sy}", cheek_poly, sy, 0.08, "M_BUCKET_STEEL", bevel=0.012, col=col_bucket)
 
   # 5 Horizontal External Wear Ribs across the curved back (signature detail from photo!)
   rib_pts = [(5.82, 1.00, 0.32), (5.92, 0.78, 0.12), (5.90, 0.56, -0.10), (5.80, 0.34, -0.32), (5.58, 0.16, -0.65)]
   for idx, (rx, rz, rrot) in enumerate(rib_pts):
-    kit.add_box(f"bkt_rib_{idx}", (rx, Y_ARM, rz), (0.08, W_BKT + 0.04, 0.07), "M_DARK_STEEL", rot=(0, rrot, 0), bevel=0.01, col=col_arm)
+    kit.add_box(f"bkt_rib_{idx}", (rx, Y_ARM, rz), (0.08, W_BKT + 0.04, 0.07), "M_DARK_STEEL", rot=(0, rrot, 0), bevel=0.01, col=col_bucket)
 
   # Heavy Cutting Lip + 5 Forged Rock Teeth
-  kit.add_box("bkt_lip", (4.56, Y_ARM, 0.12), (0.18, W_BKT + 0.04, 0.08), "M_DARK_STEEL", bevel=0.01, col=col_arm)
+  kit.add_box("bkt_lip", (4.56, Y_ARM, 0.12), (0.18, W_BKT + 0.04, 0.08), "M_DARK_STEEL", bevel=0.01, col=col_bucket)
   for t in range(5):
     ty = Y_ARM - 0.44 + t * 0.22
-    kit.add_box(f"bkt_tooth_{t}", (4.36, ty, 0.11), (0.28, 0.085, 0.09), "M_DARK_STEEL", rot=(0, 0.12, 0), bevel=0.012, col=col_arm)
+    kit.add_box(f"bkt_tooth_{t}", (4.36, ty, 0.11), (0.28, 0.085, 0.09), "M_DARK_STEEL", rot=(0, 0.12, 0), bevel=0.012, col=col_bucket)
 
-  return {"undercarriage": col_under, "upper_house": col_house, "boom_arm_bucket": col_arm}
+  return {
+      "undercarriage": col_under,
+      "upper_house": col_house,
+      "boom": col_boom,
+      "stick": col_stick,
+      "bucket": col_bucket,
+  }
 
 
 def main() -> None:
@@ -205,9 +213,11 @@ def main() -> None:
   kit.build_weathered_pbr_mat("M_DARK_STEEL", (0.09, 0.09, 0.095), (0.24, 0.22, 0.20), 0.38, 0.64, 0.40, 0.85, mode="low_mud")
 
   export_objs = []
-  export_objs += kit.bake_body_preserving_native_mats(cols["undercarriage"], "undercarriage", BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.30)
-  export_objs += kit.bake_body_preserving_native_mats(cols["upper_house"], "upper_house", BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.20)
-  export_objs += kit.bake_body_preserving_native_mats(cols["boom_arm_bucket"], "boom_arm_bucket", BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.30)
+  export_objs += kit.bake_body_preserving_native_mats(cols["undercarriage"], "undercarriage", BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.30, res=512)
+  export_objs += kit.bake_body_preserving_native_mats(cols["upper_house"], "upper_house", BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.20, res=512)
+  export_objs += kit.bake_body_preserving_native_mats(cols["boom"], "boom", BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.26, res=512)
+  export_objs += kit.bake_body_preserving_native_mats(cols["stick"], "stick", BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.26, res=512)
+  export_objs += kit.bake_body_preserving_native_mats(cols["bucket"], "bucket", BAKE_DIR, TEX_DIR, MESH_DIR, bake_metallic=0.45, res=512)
 
   kit.export_glb_and_render_preview(export_objs, GLB_OUT, PREVIEW_OUT, cam_dist=14.8, target_z=2.1)
   print(f"[swe215] HIGH-CRAFT DONE in {time.time() - t0:.1f}s")

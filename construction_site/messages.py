@@ -13,8 +13,12 @@ class SiteCommand(messages.Snapshot):
   mode: str = "manual"
   speed_mps: float = 0.0
   steer_or_turn: float = 0.0
-  aux1_deg: float = 0.0  # Boom lift (loader) or Blade lift (dozer)
+  aux1_deg: float = 0.0  # Boom lift (loader/excavator) or Blade lift (dozer)
   aux2_deg: float = 0.0  # Bucket tilt (loader) or Ripper lift (dozer)
+  exc_slew_deg: float = 0.0   # Excavator 360-deg upper house slew
+  exc_boom_deg: float = 0.0   # Excavator boom up(+)/down(-)
+  exc_stick_deg: float = 0.0  # Excavator stick out(+)/in(-)
+  exc_bucket_deg: float = 0.0 # Excavator bucket dump(+)/curl(-)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -33,6 +37,10 @@ class SiteTelemetry(messages.Snapshot):
   speed_mps: float = 0.0
   yaw_deg: float = 0.0
   total_mass_kg: float = 0.0
+  active_mode: str = "manual"
+  phase_text: str = "Manual"
+  bucket_vol_m3: float = 0.0
+  bucket_material: str = "empty"
 
 
 @dataclasses.dataclass(frozen=True)

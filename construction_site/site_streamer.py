@@ -19,6 +19,7 @@ from __future__ import annotations
 import http.server
 import io
 import json
+import math
 import os
 import pathlib
 import socketserver
@@ -194,62 +195,125 @@ class FleetManager:
     }
 
 
-def _render_radar_frame(depth_m: np.ndarray, view: str = "dual", label: str = "ROOF LIDAR") -> bytes:
-  """Render metric-depth Roof LiDAR into BEV + Range view JPEG."""
-  h, w = depth_m.shape
-  max_range = 32.0
-  valid = np.isfinite(depth_m) & (depth_m > 0.4) & (depth_m < max_range)
-  d_clip = np.where(valid, np.clip(depth_m, 0.4, max_range), max_range)
+def _depth_colormap(dist_norm: np.ndarray) -> np.ndarray:
+  """Maps normalized distance [0=close, 1=far] to bright radar RGB (red->yellow->green->cyan->blue)."""
+  t = np.clip(dist_norm, 0.0, 1.0)
+  r_out = np.clip(1.5 - np.abs(4.0 * (1.0 - t) - 3.0), 0.0, 1.0)
+  g_out = np.clip(1.5 - np.abs(4.0 * (1.0 - t) - 2.0), 0.0, 1.0)
+  b_out = np.clip(1.5 - np.abs(4.0 * (1.0 - t) - 1.0), 0.0, 1.0)
+  return (np.stack([r_out, g_out, b_out], axis=-1) * 255.0).astype(np.uint8)
 
-  # False-color range image
-  norm = 1.0 - (d_clip - 0.4) / (max_range - 0.4)
-  r = np.where(valid, np.clip(norm * 2.2 - 0.3, 0, 1) * 255, 8).astype(np.uint8)
-  g = np.where(valid, np.clip(1.0 - np.abs(norm - 0.55) * 2.1, 0, 1) * 245, 16).astype(np.uint8)
-  b = np.where(valid, np.clip((1.0 - norm) * 2.0, 0, 1) * 255, 26).astype(np.uint8)
-  range_img = Image.fromarray(np.stack([r, g, b], axis=-1))
 
-  # Top-down BEV radar plot
-  bev_size = 240
-  bev = Image.new("RGB", (bev_size, bev_size), (6, 13, 20))
-  draw = ImageDraw.Draw(bev)
-  cx, cy = bev_size // 2, bev_size - 16
-  scale = (bev_size - 28) / max_range
-  for ring in (8, 16, 24, 32):
-    rr = int(ring * scale)
-    draw.arc([cx - rr, cy - rr, cx + rr, cy + rr], 180, 360, fill=(22, 62, 88), width=1)
-  draw.line([(cx, cy), (cx, 12)], fill=(20, 54, 78), width=1)
+def _render_radar_frame(
+    depth_m: np.ndarray,
+    view: str = "dual",
+    label: str = "ROOF LIDAR",
+    fovy_deg: float = 74.0,
+    cam_pitch_rad: float = 0.16,
+    cam_height_m: float = 3.4,
+) -> bytes:
+  """Converts real metric depth rays from `roof_lidar` into multi-beam LiDAR Range Scan + BEV Radar."""
+  img_w, img_h = 384, 240
+  # Downsample to crisp 192x120 LiDAR scan resolution for authentic multi-beam scanlines
+  if depth_m.shape[0] > 140:
+    depth = depth_m[::2, ::2].astype(np.float32)
+  else:
+    depth = depth_m.astype(np.float32)
+  h, w = depth.shape
+  max_range = 28.0
 
-  # Subsample horizontal scanlines into BEV
-  fov_h = np.deg2rad(88.0)
-  ys = np.linspace(int(h * 0.28), int(h * 0.85), 24, dtype=int)
-  xs = np.linspace(0, w - 1, 96, dtype=int)
-  for y_idx in ys:
-    for x_idx in xs:
-      dist = float(depth_m[y_idx, x_idx])
-      if 0.6 < dist < max_range:
-        ang = ((x_idx / max(1, w - 1)) - 0.5) * fov_h
-        px = int(cx + dist * np.sin(ang) * scale)
-        py = int(cy - dist * np.cos(ang) * scale)
-        if 0 <= px < bev_size and 0 <= py < bev_size:
-          c_val = int(max(40, min(255, (1.0 - dist / max_range) * 255)))
-          bev.putpixel((px, py), (c_val, 230, 255 - c_val // 2))
-  draw.polygon([(cx, cy - 6), (cx - 5, cy + 4), (cx + 5, cy + 4)], fill=(56, 189, 248))
+  # Camera intrinsics for exact 3D ray back-projection
+  fy = (h / 2.0) / max(1e-4, math.tan(math.radians(fovy_deg) / 2.0))
+  fx = fy
+  cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+
+  uu, vv = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+  z_cam = depth
+  valid = np.isfinite(z_cam) & (z_cam > 0.6) & (z_cam < max_range)
+
+  x_c = (uu - cx) * z_cam / fx
+  y_c = (vv - cy) * z_cam / fy
+
+  cp, sp = math.cos(cam_pitch_rad), math.sin(cam_pitch_rad)
+  x_fwd = z_cam * cp - y_c * sp
+  z_rel = -z_cam * sp - y_c * cp
+  z_world = cam_height_m + z_rel
+  y_left = -x_c
+
+  # Filter out flat ground (z <= 0.25 m) and self-hood (< 2.2 m) so stockpiles & obstacles pop cleanly!
+  obs_mask = valid & (x_fwd > 2.2) & (x_fwd < max_range) & (z_world > 0.25) & (z_world < 6.0)
+  min_dist = float(np.min(x_fwd[obs_mask])) if np.any(obs_mask) else max_range
+
+  def make_range_panel(pw: int, ph: int) -> Image.Image:
+    canvas = np.full((h, w, 3), (8, 14, 22), dtype=np.uint8)
+    beam_mask = np.zeros((h, w), dtype=bool)
+    beam_mask[::3, :] = True
+    pts = valid & beam_mask
+    colors = _depth_colormap(z_cam / max_range)
+    ground_pts = pts & (z_world <= 0.25)
+    obs_pts = pts & (z_world > 0.25)
+    canvas[ground_pts] = (colors[ground_pts].astype(np.float32) * 0.36).astype(np.uint8)
+    canvas[obs_pts] = colors[obs_pts]
+    im = Image.fromarray(canvas).resize((pw, ph), Image.Resampling.NEAREST)
+    dr = ImageDraw.Draw(im)
+    dr.line([(0, ph // 2), (pw, ph // 2)], fill=(30, 70, 95), width=1)
+    dr.line([(pw // 2, 0), (pw // 2, ph)], fill=(30, 70, 95), width=1)
+    dr.text((6, 4), "LIDAR RANGE SCAN", fill=(110, 220, 255))
+    return im
+
+  def make_bev_panel(pw: int, ph: int) -> Image.Image:
+    im = Image.new("RGB", (pw, ph), (6, 13, 20))
+    dr = ImageDraw.Draw(im)
+    ox = pw // 2
+    oy = ph - 16
+    scale_x = (ph - 26) / max_range
+    scale_y = (pw * 0.48) / 14.0
+
+    for rm in (5, 10, 15, 20, 25):
+      rx = int(rm * scale_y)
+      ry = int(rm * scale_x)
+      dr.arc([ox - rx, oy - ry, ox + rx, oy + ry], start=195, end=345, fill=(22, 62, 78), width=1)
+      dr.text((ox + 3, oy - ry - 11), f"{rm}m", fill=(55, 125, 145))
+
+    for ang_deg in (-35, 0, 35):
+      rad = math.radians(ang_deg)
+      ex = ox + int(max_range * math.sin(rad) * scale_y)
+      ey = oy - int(max_range * math.cos(rad) * scale_x)
+      dr.line([(ox, oy), (ex, ey)], fill=(20, 58, 72), width=1)
+
+    arr = np.array(im)
+    if np.any(obs_mask):
+      xf = x_fwd[obs_mask]
+      yl = y_left[obs_mask]
+      px = np.round(ox - yl * scale_y).astype(np.int32)
+      py = np.round(oy - xf * scale_x).astype(np.int32)
+      in_b = (px >= 1) & (px < pw - 1) & (py >= 1) & (py < ph - 1)
+      px, py, xf = px[in_b], py[in_b], xf[in_b]
+      cols = _depth_colormap(xf / max_range)
+      arr[py, px] = cols
+      arr[py, px + 1] = cols
+      arr[py - 1, px] = cols
+
+    im = Image.fromarray(arr)
+    dr = ImageDraw.Draw(im)
+    dr.rectangle([ox - 5, oy - 6, ox + 5, oy + 6], fill=(59, 130, 246), outline=(220, 240, 255))
+    dr.text((6, 4), f"BEV | MIN {min_dist:4.1f}m", fill=(90, 255, 170))
+    return im
 
   if view == "bev":
-    out = bev.resize((384, 240), Image.Resampling.BILINEAR)
+    out = make_bev_panel(img_w, img_h)
   elif view == "range":
-    out = range_img.resize((384, 240), Image.Resampling.BILINEAR)
+    out = make_range_panel(img_w, img_h)
   else:
-    out = Image.new("RGB", (384, 240), (6, 13, 20))
-    out.paste(bev.resize((192, 240), Image.Resampling.BILINEAR), (0, 0))
-    out.paste(range_img.resize((192, 240), Image.Resampling.BILINEAR), (192, 0))
-    d2 = ImageDraw.Draw(out)
-    d2.line([(192, 0), (192, 240)], fill=(56, 189, 248), width=1)
-    d2.text((6, 4), f"BEV | {label}", fill=(125, 211, 252))
-    d2.text((198, 4), "DEPTH RANGE", fill=(125, 211, 252))
+    left = make_range_panel(img_w // 2, img_h)
+    right = make_bev_panel(img_w - img_w // 2, img_h)
+    out = Image.new("RGB", (img_w, img_h))
+    out.paste(left, (0, 0))
+    out.paste(right, (img_w // 2, 0))
+    ImageDraw.Draw(out).line([(img_w // 2, 0), (img_w // 2, img_h)], fill=(45, 95, 120), width=1)
 
   buf = io.BytesIO()
-  out.save(buf, format="JPEG", quality=78)
+  out.save(buf, format="JPEG", quality=82)
   return buf.getvalue()
 
 
@@ -269,7 +333,12 @@ class SiteStreamer:
     self._active_label: str = "ACTIVE"
     self._frames: dict[str, bytes] = {}
     self._radar_frames: dict[str, bytes] = {}
-    self._keys = {"w": False, "s": False, "a": False, "d": False, "up": False, "down": False, "left": False, "right": False, "stop": False, "reset_seq": 0}
+    self._keys = {
+        "w": False, "s": False, "a": False, "d": False,
+        "up": False, "down": False, "left": False, "right": False,
+        "t": False, "g": False, "f": False, "h": False, "q": False, "e": False,
+        "stop": False, "reset_seq": 0,
+    }
     self._stop_evt = threading.Event()
     self._started = False
 
@@ -303,10 +372,14 @@ class SiteStreamer:
 
   def update_keys(self, payload: dict) -> None:
     with self._lock:
-      for k in ("w", "s", "a", "d", "up", "down", "left", "right", "stop"):
+      for k in ("w", "s", "a", "d", "up", "down", "left", "right", "t", "g", "f", "h", "q", "e", "stop"):
         if k in payload:
-          self._keys[k] = bool(payload[k])
-      if payload.get("reset"):
+          val = payload[k]
+          self._keys[k] = val in (True, 1, "1", "true", "True")
+      if "brake" in payload:
+        val = payload["brake"]
+        self._keys["stop"] = val in (True, 1, "1", "true", "True")
+      if payload.get("reset") in (True, 1, "1", "true", "True"):
         self._keys["reset_seq"] += 1
 
   def request_reset(self) -> None:
@@ -376,15 +449,26 @@ class SiteStreamer:
           with self._lock:
             self._frames[cam_key] = buf.getvalue()
 
-        # Render Roof LiDAR / Radar depth
+        # Render Roof LiDAR / Radar depth with exact 3D camera intrinsics & pitch
         rid = self._resolve_cam(model, prefix, "roof_lidar")
         if rid >= 0:
           self._renderer.enable_depth_rendering()
           self._renderer.update_scene(data, camera=rid)
           depth = self._renderer.render()
           self._renderer.disable_depth_rendering()
+          fovy_deg = float(model.cam_fovy[rid])
+          cam_h = float(data.cam_xpos[rid][2])
+          cam_mat = data.cam_xmat[rid].reshape(3, 3)
+          cam_pitch = math.asin(float(np.clip(cam_mat[2, 2], -1.0, 1.0)))
           for vmode in ("dual", "bev", "range"):
-            jpg = _render_radar_frame(depth, vmode, label=label)
+            jpg = _render_radar_frame(
+                depth,
+                vmode,
+                label=label,
+                fovy_deg=fovy_deg,
+                cam_pitch_rad=cam_pitch,
+                cam_height_m=cam_h,
+            )
             with self._lock:
               self._radar_frames[vmode] = jpg
       except Exception:
@@ -435,6 +519,11 @@ class SiteStreamer:
           return
         if parsed.path == "/api/fleet":
           self._send_json(200, streamer.fleet.get_state())
+          return
+        if parsed.path == "/keys":
+          flat = {k: v[0] for k, v in qs.items() if v}
+          streamer.update_keys(flat)
+          self._send_json(200, {"ok": True})
           return
         if parsed.path == "/stream.mjpg":
           cam = qs.get("cam", ["cab_driver"])[0]

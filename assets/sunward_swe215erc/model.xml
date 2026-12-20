@@ -23,20 +23,32 @@
     <texture name="under_rgh" type="2d" file="undercarriage_roughness.png" colorspace="linear"/>
     <texture name="house_col" type="2d" file="upper_house_basecolor.png" colorspace="sRGB"/>
     <texture name="house_rgh" type="2d" file="upper_house_roughness.png" colorspace="linear"/>
-    <texture name="arm_col" type="2d" file="boom_arm_bucket_basecolor.png" colorspace="sRGB"/>
-    <texture name="arm_rgh" type="2d" file="boom_arm_bucket_roughness.png" colorspace="linear"/>
+    <texture name="boom_col" type="2d" file="boom_basecolor.png" colorspace="sRGB"/>
+    <texture name="boom_rgh" type="2d" file="boom_roughness.png" colorspace="linear"/>
+    <texture name="stick_col" type="2d" file="stick_basecolor.png" colorspace="sRGB"/>
+    <texture name="stick_rgh" type="2d" file="stick_roughness.png" colorspace="linear"/>
+    <texture name="bucket_col" type="2d" file="bucket_basecolor.png" colorspace="sRGB"/>
+    <texture name="bucket_rgh" type="2d" file="bucket_roughness.png" colorspace="linear"/>
     <material name="exc_under_mat" rgba="1 1 1 1" metallic="0.28" roughness="1.0">
       <layer texture="under_col" role="rgb"/><layer texture="under_rgh" role="roughness"/>
     </material>
     <material name="exc_house_mat" rgba="1 1 1 1" metallic="0.20" roughness="1.0">
       <layer texture="house_col" role="rgb"/><layer texture="house_rgh" role="roughness"/>
     </material>
-    <material name="exc_arm_mat" rgba="1 1 1 1" metallic="0.24" roughness="1.0">
-      <layer texture="arm_col" role="rgb"/><layer texture="arm_rgh" role="roughness"/>
+    <material name="exc_boom_mat" rgba="1 1 1 1" metallic="0.24" roughness="1.0">
+      <layer texture="boom_col" role="rgb"/><layer texture="boom_rgh" role="roughness"/>
+    </material>
+    <material name="exc_stick_mat" rgba="1 1 1 1" metallic="0.24" roughness="1.0">
+      <layer texture="stick_col" role="rgb"/><layer texture="stick_rgh" role="roughness"/>
+    </material>
+    <material name="exc_bucket_mat" rgba="1 1 1 1" metallic="0.42" roughness="1.0">
+      <layer texture="bucket_col" role="rgb"/><layer texture="bucket_rgh" role="roughness"/>
     </material>
     <mesh name="under_vis" file="undercarriage_vis.obj" inertia="shell"/>
     <mesh name="house_vis" file="upper_house_vis.obj" inertia="shell"/>
-    <mesh name="arm_vis" file="boom_arm_bucket_vis.obj" inertia="shell"/>
+    <mesh name="boom_vis" file="boom_vis.obj" inertia="shell"/>
+    <mesh name="stick_vis" file="stick_vis.obj" inertia="shell"/>
+    <mesh name="bucket_vis" file="bucket_vis.obj" inertia="shell"/>
   </asset>
   <worldbody>
     <body name="sunward_swe215erc" childclass="sunward_swe215erc">
@@ -61,11 +73,26 @@
         <camera name="roof_lidar" pos="0.72 0.76 3.18" xyaxes="0 -1 0 0.15 0 0.988" fovy="74"/>
         <camera name="rear_rgb" pos="-3.22 0.0 2.10" xyaxes="0 1 0 -0.22 0 0.975" fovy="72"/>
 
-        <!-- Articulated Boom + Stick + Bucket Assembly -->
-        <body name="boom_arm_bucket" pos="0 0 0">
-          <joint name="boom_pitch" type="hinge" pos="0.35 -0.12 1.62" axis="0 -1 0" range="-0.45 0.55" damping="45000" armature="1500"/>
-          <geom name="arm_visual" class="visual" mesh="arm_vis" material="exc_arm_mat"/>
-          <geom name="bucket_col" class="collision" type="box" pos="5.25 -0.12 0.78" size="0.65 0.55 0.58" mass="3200"/>
+        <!-- 1. Main Gooseneck Boom (大臂) -->
+        <body name="boom" pos="0 0 0">
+          <joint name="boom_pitch" type="hinge" pos="0.35 -0.10 1.58" axis="0 -1 0" range="-0.55 0.65" damping="40000" armature="1200"/>
+          <geom name="boom_visual" class="visual" mesh="boom_vis" material="exc_boom_mat"/>
+          <geom name="boom_col" class="collision" type="box" pos="2.55 -0.10 3.25" size="1.65 0.24 0.32" mass="1400"/>
+
+          <!-- 2. Dipper Stick / Arm (小臂/斗杆) -->
+          <body name="stick" pos="0 0 0">
+            <joint name="stick_pitch" type="hinge" pos="4.88 -0.10 4.38" axis="0 -1 0" range="-0.85 1.05" damping="24000" armature="650"/>
+            <geom name="stick_visual" class="visual" mesh="stick_vis" material="exc_stick_mat"/>
+            <geom name="stick_col" class="collision" type="box" pos="4.95 -0.10 2.95" size="0.22 0.18 1.20" mass="950"/>
+
+            <!-- 3. Articulated Rock Bucket (挖斗) -->
+            <body name="bucket" pos="0 0 0">
+              <joint name="bucket_curl" type="hinge" pos="4.95 -0.10 1.42" axis="0 -1 0" range="-1.20 1.10" damping="12000" armature="280"/>
+              <geom name="bucket_visual" class="visual" mesh="bucket_vis" material="exc_bucket_mat"/>
+              <geom name="bucket_col" class="collision" type="box" pos="5.20 -0.10 0.68" size="0.58 0.56 0.48" mass="850"/>
+              <site name="bucket_edge_site" group="4" pos="4.45 -0.10 0.12" size="0.06"/>
+            </body>
+          </body>
         </body>
       </body>
     </body>
@@ -78,7 +105,9 @@
     <exclude name="ex_r1" body1="sunward_swe215erc" body2="trk_r1"/>
     <exclude name="ex_r2" body1="sunward_swe215erc" body2="trk_r2"/>
     <exclude name="ex_uh" body1="sunward_swe215erc" body2="upper_house"/>
-    <exclude name="ex_ar" body1="upper_house" body2="boom_arm_bucket"/>
+    <exclude name="ex_bm" body1="upper_house" body2="boom"/>
+    <exclude name="ex_st" body1="boom" body2="stick"/>
+    <exclude name="ex_bk" body1="stick" body2="bucket"/>
   </contact>
   <actuator>
     <velocity name="drive_l0" joint="trk_l0_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
@@ -87,7 +116,9 @@
     <velocity name="drive_r0" joint="trk_r0_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
     <velocity name="drive_r1" joint="trk_r1_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
     <velocity name="drive_r2" joint="trk_r2_spin" kv="14000" forcerange="-45000 45000" ctrlrange="-8 8"/>
-    <position name="slew_act" joint="house_slew" kp="450000" kv="55000" forcerange="-220000 220000" ctrlrange="-3.14 3.14"/>
-    <position name="boom_act" joint="boom_pitch" kp="950000" kv="95000" forcerange="-420000 420000" ctrlrange="-0.45 0.55"/>
+    <position name="slew_act" joint="house_slew" kp="450000" kv="55000" forcerange="-220000 220000" ctrlrange="-6.28 6.28"/>
+    <position name="boom_act" joint="boom_pitch" kp="950000" kv="95000" forcerange="-420000 420000" ctrlrange="-0.55 0.65"/>
+    <position name="stick_act" joint="stick_pitch" kp="520000" kv="52000" forcerange="-240000 240000" ctrlrange="-0.85 1.05"/>
+    <position name="bucket_act" joint="bucket_curl" kp="280000" kv="28000" forcerange="-140000 140000" ctrlrange="-1.20 1.10"/>
   </actuator>
 </mujoco>

@@ -279,7 +279,7 @@ PIP_SNIPPET = """    <!-- Real-time Resource Download Progress Tracker (hooks be
         background: #22c55e; color: #052e16; border: none; border-radius: 999px;
         padding: 2px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
       ">键盘驾驶: 开</button>
-      <span><b>W/S</b> 进退 &nbsp;|&nbsp; <b>A/D</b> 转向 &nbsp;|&nbsp; <b>↑/↓</b> 动臂 &nbsp;|&nbsp; <b>←/→</b> 铲斗 &nbsp;|&nbsp; <b>X</b> 急停 &nbsp;|&nbsp; <b>R</b> 复位</span>
+      <span id="kb-drive-hint"><b>W/S</b> 进退 &nbsp;|&nbsp; <b>A/D</b> 转向 &nbsp;|&nbsp; <b>↑/↓</b> 动臂 &nbsp;|&nbsp; <b>←/→</b> 铲斗 &nbsp;|&nbsp; <b>X</b> 急停 &nbsp;|&nbsp; <b>R</b> 复位</span>
     </div>
     <script>
       (function () {
@@ -377,12 +377,29 @@ PIP_SNIPPET = """    <!-- Real-time Resource Download Progress Tracker (hooks be
         const hud = document.getElementById("kb-drive-hud");
         const kbBtn = document.getElementById("kb-drive-toggle");
         let enabled = true;
-        const state = { w: false, s: false, a: false, d: false, up: false, down: false, left: false, right: false, stop: false };
+        const state = { w: false, s: false, a: false, d: false, up: false, down: false, left: false, right: false, t: false, g: false, f: false, h: false, q: false, e: false, stop: false };
         const keyMap = {
           KeyW: "w", KeyS: "s", KeyA: "a", KeyD: "d",
           ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
-          KeyI: "up", KeyK: "down", KeyJ: "left", KeyL: "right", KeyX: "stop",
+          KeyI: "up", KeyK: "down", KeyJ: "left", KeyL: "right",
+          KeyT: "t", KeyG: "g", KeyF: "f", KeyH: "h", KeyQ: "q", KeyE: "e",
+          KeyX: "stop",
         };
+        const hintEl = document.getElementById("kb-drive-hint");
+        async function syncKbHint() {
+          try {
+            const r = await fetch(API_BASE + "/api/fleet");
+            const fl = await r.json();
+            const m = (fl.machines || [])[fl.active_index || 0];
+            if (hintEl && m && (m.model_id === "sunward_swe215erc" || m.model_id === "doosan_dx60e")) {
+              hintEl.innerHTML = '<b>左手(ISO): W/S</b> 小臂伸收 &nbsp;<b>A/D</b> 回转 &nbsp;|&nbsp; <b>右手: ↑/↓</b> 大臂落抬 &nbsp;<b>←/→</b> 挖斗收翻 &nbsp;|&nbsp; <b>履带: T/G</b> 进退 <b>F/H</b> 转向 &nbsp;|&nbsp; <b>R</b> 复位';
+            } else if (hintEl) {
+              hintEl.innerHTML = '<b>W/S</b> 进退 &nbsp;|&nbsp; <b>A/D</b> 转向 &nbsp;|&nbsp; <b>↑/↓</b> 动臂 &nbsp;|&nbsp; <b>←/→</b> 铲斗 &nbsp;|&nbsp; <b>X</b> 急停 &nbsp;|&nbsp; <b>R</b> 复位';
+            }
+          } catch (_) {}
+        }
+        syncKbHint();
+        setInterval(syncKbHint, 2000);
         function pushState(resetFlag) {
           const payload = Object.assign({}, state, { reset: !!resetFlag });
           fetch(API_BASE + "/keys", {
