@@ -32,24 +32,19 @@ machinery-3d-sim-suite/
 
 ## 快速本地/服务器启动（工地仿真）
 
-### 1. 安装依赖（Python 3.10+）
+### 1. 安装依赖（Python 3.12 + CUDA PyTorch + Genesis）
 ```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 pip install -r construction_site/requirements.txt
 ```
 
-### 2. 应用 WebViewer 增强 UI 补丁（首次部署运行一次）
-```bash
-python construction_site/patch_webviewer_ui.py
-python construction_site/patch_site_bridge_ui.py
-```
-
-### 3. 启动 3D 展厅（端口 `8090`）与 MuJoCo 多机工地（端口 `8081` + API `8082`）
+### 2. 启动 3D 展厅（端口 `8090`）与 Genesis GPU MPM 多机工地（端口 `8081` + API `8082`）
 ```bash
 # 终端 1：启动本地 3D 展厅
 python docs/serve_gallery.py
 
-# 终端 2：启动 MuJoCo 多机工地（服务器部署时可加环境变量 SITE_HOST=0.0.0.0）
-python <path-to-studiod.py> --workspace_dir=./construction_site --trust_workspace_plugins
+# 终端 2：启动 Genesis GPU MPM 多机工地（服务器部署时可加环境变量 SITE_HOST=0.0.0.0）
+python construction_site/genesis_site.py
 ```
 
 ### 4. 连接远程工地服务器（可选）

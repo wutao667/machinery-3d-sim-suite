@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genesis GPU 多机工地仿真 · MPM 真实沙土引擎</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #070b12; color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    #viewport-wrap {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, #111827 0%, #070b12 100%);
+      cursor: grab;
+    }
+    #viewport-wrap.dragging { cursor: grabbing; }
+    #main-stream {
+      width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+    }
+
+    /* Top-center Fleet Bridge Toolbar */
+    #site-fleet-bar {
+      position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+      background: rgba(13, 19, 32, 0.92); border: 1px solid rgba(56, 189, 248, 0.42);
+      border-radius: 999px; padding: 5px 12px; z-index: 100;
+      font-size: 12px; display: flex; align-items: center; gap: 8px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px);
+      max-width: 92vw; flex-wrap: wrap;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff; border: none;
+      border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; box-shadow: 0 2px 10px rgba(234, 88, 12, 0.4);
+    }
+    .btn-ghost {
+      background: #1e293b; color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
+    }
+    .btn-ghost:hover { background: #334155; color: #fff; }
+    .fleet-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+      border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer;
+      background: #1e293b; color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    .fleet-pill.active {
+      background: #0284c7; color: #fff; border-color: #38bdf8;
+    }
+    .fleet-pill .rm-btn {
+      margin-left: 2px; opacity: 0.75; font-weight: 700; padding: 0 3px;
+    }
+    .fleet-pill .rm-btn:hover { opacity: 1; color: #fecaca; }
+
+    /* Left Fleet Control & Telemetry Panel */
+    #ctrl-panel {
+      position: fixed; top: 60px; left: 12px; width: 276px; max-height: calc(100vh - 125px);
+      overflow-y: auto; z-index: 90;
+      background: rgba(13, 19, 32, 0.90); border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 12px; padding: 12px; font-size: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px);
+    }
+    .panel-title {
+      display: flex; justify-content: space-between; align-items: center;
+      font-weight: 700; color: #f8fafc; margin-bottom: 8px; font-size: 13px;
+    }
+    .badge-genesis {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff;
+      font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 700;
+    }
+    .stat-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px;
+      background: rgba(15, 23, 42, 0.7); padding: 8px; border-radius: 8px; font-size: 11px;
+    }
+    .stat-label { color: #94a3b8; font-size: 10px; }
+    .stat-val { color: #f8fafc; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .section-hdr {
+      color: #38bdf8; font-size: 11px; font-weight: 700; margin: 10px 0 6px;
+      text-transform: uppercase; letter-spacing: 0.4px;
+    }
+    .mode-btn {
+      width: 100%; text-align: left; padding: 6px 9px; margin-bottom: 5px;
+      border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.22);
+      background: #162033; color: #cbd5e1; font-size: 11.5px; cursor: pointer;
+    }
+    .mode-btn.active {
+      background: #0284c7; color: #fff; border-color: #38bdf8; font-weight: 700;
+    }
+    .slider-row { margin-bottom: 7px; }
+    .slider-row label {
+      display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; margin-bottom: 2px;
+    }
+    .slider-row input[type=range] { width: 100%; accent-color: #38bdf8; }
+    .btn-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .btn-sm {
+      flex: 1; padding: 6px 8px; border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.28);
+      background: #1e293b; color: #f8fafc; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .btn-sm:hover { background: #334155; }
+    .btn-danger { background: #991b1b; border-color: #ef4444; }
+    .btn-danger:hover { background: #b91c1c; }
+
+    /* Draggable PiP Windows */
+    .pip-win {
+      position: fixed; z-index: 95; width: 360px;
+      background: rgba(11, 17, 29, 0.94); border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: 10px; overflow: hidden; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    }
+    .pip-hdr {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 6px 10px; background: #141e33; cursor: move; font-size: 11.5px; font-weight: 700;
+    }
+    .pip-tabs { display: flex; gap: 4px; }
+    .pip-tab {
+      background: #1e293b; color: #cbd5e1; border: none; border-radius: 5px;
+      padding: 2px 7px; font-size: 10.5px; cursor: pointer;
+    }
+    .pip-tab.active { background: #0284c7; color: #fff; font-weight: 700; }
+    .pip-body img { display: block; width: 100%; height: 215px; object-fit: cover; background: #070b12; }
+
+    /* Bottom Keyboard HUD */
+    #kb-hud {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 95;
+      background: rgba(13, 19, 32, 0.90); border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 999px; padding: 6px 16px; font-size: 11.5px; display: flex; align-items: center; gap: 10px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); white-space: nowrap;
+    }
+    .kb-pill {
+      background: #16a34a; color: #fff; padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;
+    }
+
+    /* Rebuild Banner */
+    #rebuild-banner {
+      display: none; position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 120;
+      background: rgba(2, 132, 199, 0.95); color: #fff; padding: 7px 16px; border-radius: 999px;
+      font-size: 12px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+
+    /* Gallery Picker Modal */
+    #gallery-picker-modal {
+      display: none; position: fixed; inset: 0; background: rgba(5, 9, 17, 0.80);
+      z-index: 200; align-items: center; justify-content: center; padding: 20px;
+      backdrop-filter: blur(5px);
+    }
+    .modal-box {
+      width: min(920px, 92vw); max-height: 84vh; background: #0f1522;
+      border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 16px;
+      overflow: hidden; display: flex; flex-direction: column;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.80);
+    }
+    .modal-hdr {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 18px; background: #141c2c; border-bottom: 1px solid rgba(148,163,184,0.16);
+    }
+    .picker-grid {
+      padding: 16px 18px; overflow-y: auto;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px;
+    }
+    .picker-card {
+      background: #141d2e; border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px; padding: 12px; cursor: pointer; transition: border-color 0.15s;
+    }
+    .picker-card:hover { border-color: #38bdf8; background: #1a2740; }
+  </style>
+</head>
+<body>
+  <div id="viewport-wrap">
+    <img id="main-stream" src="/main.mjpg" alt="Genesis 3D Viewport" />
+  </div>
+
+  <div id="rebuild-banner">正在重建 Genesis GPU MPM 工地场景...</div>
+
+  <!-- Top-center Fleet Bridge Bar -->
+  <div id="site-fleet-bar">
+    <button id="btn-open-picker" class="btn-primary">+ 从展厅添加机械</button>
+    <button id="btn-back-gallery" class="btn-ghost">← 3D 展厅</button>
+    <span style="color: rgba(148,163,184,0.45);">|</span>
+    <span style="color: #94a3b8; font-size: 11px;">在场设备:</span>
+    <div id="site-fleet-pills" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+  </div>
+
+  <!-- Left Control & Telemetry Panel -->
+  <div id="ctrl-panel">
+    <div class="panel-title">
+      <span>工地车队控制</span>
+      <span class="badge-genesis">Genesis MPM</span>
+    </div>
+    <div class="stat-grid">
+      <div><div class="stat-label">实时帧率</div><div class="stat-val" id="st-fps">-- FPS</div></div>
+      <div><div class="stat-label">MPM 沙石粒子</div><div class="stat-val" id="st-ptc">--</div></div>
+      <div><div class="stat-label">仿真时间</div><div class="stat-val" id="st-time">0.00 s</div></div>
+      <div><div class="stat-label">车速 / 航向</div><div class="stat-val" id="st-spd">0.0 m/s</div></div>
+      <div style="grid-column: span 2;"><div class="stat-label">当前状态 / 坐标</div><div class="stat-val" id="st-pose">--</div></div>
+    </div>
+
+    <div class="section-hdr">运行模式</div>
+    <div id="mode-buttons"></div>
+
+    <div class="section-hdr">手动控制滑块</div>
+    <div id="sliders-box"></div>
+
+    <div class="btn-row">
+      <button class="btn-sm btn-danger" id="btn-stop">急停 (X)</button>
+      <button class="btn-sm" id="btn-pause">暂停</button>
+      <button class="btn-sm" id="btn-reset">重置工地 (R)</button>
+    </div>
+
+    <div class="section-hdr">主视角预设（左键旋转 · 右键平移 · 滚轮缩放）</div>
+    <div class="btn-row">
+      <button class="btn-sm" onclick="camPreset('overview')">全景</button>
+      <button class="btn-sm" onclick="camPreset('stockpile')">沙堆特写</button>
+      <button class="btn-sm" onclick="camPreset('top')">俯视</button>
+      <button class="btn-sm" id="btn-follow" onclick="camPreset('follow')">跟随车体</button>
+    </div>
+  </div>
+
+  <!-- Draggable PiP: Cab View -->
+  <div id="pip-cab" class="pip-win" style="top: 64px; right: 14px;">
+    <div class="pip-hdr" data-drag="pip-cab">
+      <span>驾驶室视角 (Cab View)</span>
+      <div class="pip-tabs">
+        <button class="pip-tab active" data-cab="cab">驾驶室</button>
+        <button class="pip-tab" data-cab="front">车顶前视</button>
+        <button class="pip-tab" data-cab="rear">车尾倒车</button>
+      </div>
+    </div>
+    <div class="pip-body"><img id="cab-img" alt="Cab View" /></div>
+  </div>
+
+  <!-- Draggable PiP: Roof Radar / LiDAR -->
+  <div id="pip-radar" class="pip-win" style="top: 326px; right: 14px;">
+    <div class="pip-hdr" data-drag="pip-radar">
+      <span>车顶前向雷达 (Roof LiDAR)</span>
+      <div class="pip-tabs">
+        <button class="pip-tab active" data-radar="dual">双视图</button>
+        <button class="pip-tab" data-radar="bev">俯视 BEV</button>
+        <button class="pip-tab" data-radar="range">前向点云</button>
+      </div>
+    </div>
+    <div class="pip-body"><img id="radar-img" alt="Roof LiDAR" /></div>
+  </div>
+
+  <!-- Bottom Keyboard HUD -->
+  <div id="kb-hud">
+    <span class="kb-pill">键盘驾驶: 开</span>
+    <span><b>W/S</b> 进退 | <b>A/D</b> 转向 | <b>↑/↓</b> 动臂/铲刀 | <b>←/→</b> 铲斗 | <b>X</b> 急停 | <b>R</b> 复位</span>
+  </div>
+
+  <!-- Native Gallery Picker Modal -->
+  <div id="gallery-picker-modal">
+    <div class="modal-box">
+      <div class="modal-hdr">
+        <div>
+          <div style="font-size:15px; font-weight:700;">从 3D 机械展厅添加设备到 Genesis 工地</div>
+          <div style="font-size:12px; color:#94a3b8; margin-top:2px;">点击任意设备即可立即投放并与真实 MPM 沙土/碎石堆交互</div>
+        </div>
+        <button class="btn-ghost" id="btn-close-picker">关闭 (ESC)</button>
+      </div>
+      <div id="picker-grid" class="picker-grid"></div>
+    </div>
+  </div>
+
+  <script>
+    const IS_LOCAL = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+    const SITE_API = IS_LOCAL ? "http://127.0.0.1:8082" : window.location.origin;
+    const GALLERY_URL = IS_LOCAL ? "http://127.0.0.1:8090/" : (window.location.origin + "/gallery/");
+
+    const cabImg = document.getElementById("cab-img");
+    const radarImg = document.getElementById("radar-img");
+    cabImg.src = SITE_API + "/stream.mjpg?cam=cab";
+    radarImg.src = SITE_API + "/radar.mjpg?view=dual";
+
+    document.getElementById("btn-back-gallery").onclick = () => window.open(GALLERY_URL, "_blank");
+
+    // Draggable PiP windows
+    document.querySelectorAll(".pip-hdr").forEach(hdr => {
+      const win = document.getElementById(hdr.dataset.drag);
+      let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+      hdr.addEventListener("mousedown", e => {
+        if (e.target.tagName === "BUTTON") return;
+        dragging = true; sx = e.clientX; sy = e.clientY;
+        const r = win.getBoundingClientRect(); ox = r.left; oy = r.top;
+        win.style.right = "auto"; win.style.left = ox + "px"; win.style.top = oy + "px";
+      });
+      window.addEventListener("mousemove", e => {
+        if (!dragging) return;
+        win.style.left = (ox + e.clientX - sx) + "px";
+        win.style.top = (oy + e.clientY - sy) + "px";
+      });
+      window.addEventListener("mouseup", () => dragging = false);
+    });
+
+    // Cab & Radar tab switches
+    document.querySelectorAll("[data-cab]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-cab]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        cabImg.src = SITE_API + "/stream.mjpg?cam=" + btn.dataset.cab + "&t=" + Date.now();
+      };
+    });
+    document.querySelectorAll("[data-radar]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-radar]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        radarImg.src = SITE_API + "/radar.mjpg?view=" + btn.dataset.radar + "&t=" + Date.now();
+      };
+    });
+
+    // Main viewport mouse orbit / pan / zoom
+    const vp = document.getElementById("viewport-wrap");
+    let vpDrag = 0, lastX = 0, lastY = 0;
+    function sendCam(payload) {
+      fetch("/api/camera", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    }
+    window.camPreset = (p) => sendCam({ preset: p });
+
+    vp.addEventListener("contextmenu", e => e.preventDefault());
+    vp.addEventListener("mousedown", e => {
+      vpDrag = e.button === 2 ? 2 : 1; lastX = e.clientX; lastY = e.clientY;
+      vp.classList.add("dragging");
+    });
+    window.addEventListener("mousemove", e => {
+      if (!vpDrag) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      if (vpDrag === 1) sendCam({ d_az: -dx * 0.35, d_el: dy * 0.28 });
+      else sendCam({ pan_x: -dx, pan_y: dy });
+    });
+    window.addEventListener("mouseup", () => { vpDrag = 0; vp.classList.remove("dragging"); });
+    vp.addEventListener("wheel", e => {
+      e.preventDefault();
+      sendCam({ d_zoom: e.deltaY > 0 ? 0.12 : -0.11 });
+    }, { passive: false });
+
+    // Commands
+    function sendCmd(payload) {
+      fetch("/api/command", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    }
+
+    let isPaused = false;
+    document.getElementById("btn-stop").onclick = () => sendCmd({ stop: true });
+    document.getElementById("btn-reset").onclick = () => sendCmd({ reset: true });
+    document.getElementById("btn-pause").onclick = () => {
+      isPaused = !isPaused;
+      sendCmd({ paused: isPaused });
+    };
+
+    // Fleet pills & picker modal
+    async function refreshFleet() {
+      try {
+        const res = await fetch(SITE_API + "/api/fleet");
+        const data = await res.json();
+        const pills = document.getElementById("site-fleet-pills");
+        pills.innerHTML = "";
+        (data.machines || []).forEach((m, idx) => {
+          const el = document.createElement("span");
+          el.className = "fleet-pill" + (idx === data.active_index ? " active" : "");
+          el.innerHTML = `#${idx + 1} ${m.name}` + (idx === data.active_index ? " [驾驶中]" : "");
+          el.onclick = () => fetch(SITE_API + "/api/fleet/select", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ index: idx })
+          }).then(refreshFleet);
+          if ((data.machines || []).length > 1) {
+            const rm = document.createElement("span");
+            rm.className = "rm-btn"; rm.textContent = "×";
+            rm.onclick = (e) => {
+              e.stopPropagation();
+              fetch(SITE_API + "/api/fleet/remove", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ instance_id: m.instance_id })
+              }).then(refreshFleet);
+            };
+            el.appendChild(rm);
+          }
+          pills.appendChild(el);
+        });
+      } catch (_) {}
+    }
+
+    const modal = document.getElementById("gallery-picker-modal");
+    document.getElementById("btn-open-picker").onclick = async () => {
+      modal.style.display = "flex";
+      const grid = document.getElementById("picker-grid");
+      grid.innerHTML = "<div style='color:#94a3b8'>加载目录中...</div>";
+      try {
+        const cat = await (await fetch(SITE_API + "/api/catalog")).json();
+        grid.innerHTML = "";
+        (cat.models || []).forEach(m => {
+          const card = document.createElement("div");
+          card.className = "picker-card";
+          card.innerHTML = `
+            <div style="font-weight:700; color:#f8fafc; font-size:13px;">${m.name}</div>
+            <div style="color:#38bdf8; font-size:11px; margin:2px 0 6px;">${m.category} · ${m.subtitle || ""}</div>
+            <div style="color:#94a3b8; font-size:11px;">${(m.tags || []).slice(0, 3).join(" · ")}</div>
+          `;
+          card.onclick = async () => {
+            modal.style.display = "none";
+            await fetch(SITE_API + "/api/fleet/add", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ model_id: m.id })
+            });
+            refreshFleet();
+          };
+          grid.appendChild(card);
+        });
+      } catch (e) {
+        grid.innerHTML = "<div style='color:#f87171'>加载目录失败</div>";
+      }
+    };
+    document.getElementById("btn-close-picker").onclick = () => modal.style.display = "none";
+
+    // Telemetry + dynamic controls sync
+    let lastModelId = "";
+    function renderControls(t) {
+      const isLoader = ["sany_sw956e", "komatsu_wa380"].includes(t.active_model_id);
+      const isExc = ["sunward_swe215erc", "doosan_dx60e"].includes(t.active_model_id);
+      const modes = [
+        ["manual", "Manual Control (手动驾驶)"],
+        ["patrol", "Auto: Site Patrol (自动巡检)"],
+      ];
+      if (isLoader) {
+        modes.push(["scoop_sand", "Auto: Scoop Sand (自动铲沙)"]);
+        modes.push(["scoop_gravel", "Auto: Scoop Gravel (自动铲碎石)"]);
+      }
+      const mb = document.getElementById("mode-buttons");
+      mb.innerHTML = "";
+      modes.forEach(([k, lbl]) => {
+        const b = document.createElement("button");
+        b.className = "mode-btn" + (t.active_mode === k ? " active" : "");
+        b.textContent = (t.active_mode === k ? "● " : "") + lbl;
+        b.onclick = () => sendCmd({ mode: k });
+        mb.appendChild(b);
+      });
+
+      if (t.active_model_id !== lastModelId) {
+        lastModelId = t.active_model_id;
+        const sb = document.getElementById("sliders-box");
+        const specs = isExc ? [
+          ["exc_slew_deg", "回转 Slew (deg)", -360, 360, 1],
+          ["exc_boom_deg", "大臂 Boom (deg)", -30, 36, 1],
+          ["exc_stick_deg", "斗杆 Stick (deg)", -48, 58, 1],
+          ["exc_bucket_deg", "挖斗 Bucket (deg)", -68, 62, 1],
+        ] : [
+          ["speed_mps", "车速 Speed (m/s)", -3.5, 3.5, 0.1],
+          ["steer_or_turn", "转向 Steer", -1.0, 1.0, 0.05],
+          ["aux1_deg", "动臂/铲刀 Aux1 (deg)", -15, 45, 1],
+          ["aux2_deg", "铲斗/松土器 Aux2 (deg)", -48, 35, 1],
+        ];
+        sb.innerHTML = "";
+        specs.forEach(([key, label, min, max, step]) => {
+          const row = document.createElement("div");
+          row.className = "slider-row";
+          const val = (t.sliders && t.sliders[key] !== undefined) ? t.sliders[key] : 0;
+          row.innerHTML = `<label><span>${label}</span><span id="sv-${key}">${val}</span></label>
+            <input type="range" id="sl-${key}" min="${min}" max="${max}" step="${step}" value="${val}" />`;
+          row.querySelector("input").oninput = (e) => {
+            const v = parseFloat(e.target.value);
+            document.getElementById("sv-" + key).textContent = v;
+            const p = { mode: "manual" }; p[key] = v;
+            sendCmd(p);
+          };
+          sb.appendChild(row);
+        });
+      }
+    }
+
+    async function pollTelemetry() {
+      try {
+        const t = await (await fetch("/api/telemetry")).json();
+        document.getElementById("st-fps").textContent = t.fps + " FPS";
+        document.getElementById("st-ptc").textContent = (t.mpm_particles || 0).toLocaleString();
+        document.getElementById("st-time").textContent = (t.sim_time || 0).toFixed(2) + " s";
+        document.getElementById("st-spd").textContent = `${t.speed_mps} m/s · ${t.yaw_deg}°`;
+        document.getElementById("st-pose").textContent = `${t.phase_text} | (${t.pos_x}, ${t.pos_y}, ${t.pos_z})`;
+        document.getElementById("rebuild-banner").style.display = t.rebuilding ? "block" : "none";
+        isPaused = !!t.paused;
+        document.getElementById("btn-pause").textContent = isPaused ? "继续" : "暂停";
+        document.getElementById("btn-follow").className = "btn-sm" + (t.cam_follow ? " active" : "");
+        renderControls(t);
+      } catch (_) {}
+    }
+
+    // Keyboard driving -> POST /keys on port 8082
+    const keys = { w:false, s:false, a:false, d:false, up:false, down:false, left:false, right:false, t:false, g:false, f:false, h:false, q:false, e:false, stop:false };
+    const KEY_MAP = {
+      KeyW:"w", KeyS:"s", KeyA:"a", KeyD:"d",
+      ArrowUp:"up", ArrowDown:"down", ArrowLeft:"left", ArrowRight:"right",
+      KeyT:"t", KeyG:"g", KeyF:"f", KeyH:"h", KeyQ:"q", KeyE:"e", KeyX:"stop"
+    };
+    function pushKeys(extra = {}) {
+      fetch(SITE_API + "/keys", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...keys, ...extra })
+      }).catch(() => {});
+    }
+    window.addEventListener("keydown", e => {
+      if (e.key === "Escape") { modal.style.display = "none"; return; }
+      if (e.code === "KeyR") { pushKeys({ reset: true }); return; }
+      const k = KEY_MAP[e.code];
+      if (k) { e.preventDefault(); if (!keys[k]) { keys[k] = true; pushKeys(); } }
+    });
+    window.addEventListener("keyup", e => {
+      const k = KEY_MAP[e.code];
+      if (k) { keys[k] = false; pushKeys(); }
+    });
+    setInterval(() => {
+      if (Object.values(keys).some(Boolean)) pushKeys();
+    }, 180);
+
+    refreshFleet();
+    setInterval(refreshFleet, 3000);
+    pollTelemetry();
+    setInterval(pollTelemetry, 350);
+  </script>
+</body>
+</html>

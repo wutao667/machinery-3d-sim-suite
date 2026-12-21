@@ -5,6 +5,7 @@ __pycache__/
 Thumbs.db
 construction_site/fleet.json
 construction_site/scene.xml
+construction_site/.genesis_mjcf_cache/
 *.blend1
 assets/*/baked_pbr/
 assets/*/preview*.png

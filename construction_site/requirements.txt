@@ -1,6 +1,5 @@
-mujoco>=4.1.0
-mujoco-studio>=4.1.0
-mujoco-studio-wasm>=4.1.0
+genesis-world>=1.7.0
+torch>=2.5.0
 numpy>=1.24.0
 pillow>=10.0.0
-trimesh>=4.0.0
+trimesh>=5.0.0
