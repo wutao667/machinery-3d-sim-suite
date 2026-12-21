@@ -495,6 +495,8 @@ class GenesisSiteEngine:
       )
 
     # Real GPU MPM Sand & Gravel Stockpiles
+    # Use vis_mode="particle" for real-time GPU instanced particle rendering
+    # (avoids ~500 ms/frame CPU pysplashsurf marching-cubes surface reconstruction).
     sand = scene.add_entity(
         material=gs.materials.MPM.Sand(
             E=1.0e6,
@@ -506,7 +508,7 @@ class GenesisSiteEngine:
             file=str(sand_obj),
             pos=(SAND_PILE_XY[0], SAND_PILE_XY[1], 0.02),
         ),
-        surface=gs.surfaces.Rough(color=(0.82, 0.67, 0.43)),
+        surface=gs.surfaces.Rough(color=(0.82, 0.67, 0.43), vis_mode="particle"),
     )
     gravel = scene.add_entity(
         material=gs.materials.MPM.Sand(
@@ -519,7 +521,7 @@ class GenesisSiteEngine:
             file=str(gravel_obj),
             pos=(GRAVEL_PILE_XY[0], GRAVEL_PILE_XY[1], 0.02),
         ),
-        surface=gs.surfaces.Rough(color=(0.42, 0.44, 0.48)),
+        surface=gs.surfaces.Rough(color=(0.42, 0.44, 0.48), vis_mode="particle"),
     )
 
     # Dynamically load every deployed machine in the fleet directly from assets/*/model.xml
@@ -1153,7 +1155,7 @@ def main() -> None:
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
   parser.add_argument("--grid-density", type=float, default=12.0, help="MPM grid density (cells/m)")
   parser.add_argument("--particle-size", type=float, default=0.075, help="MPM particle diameter (m)")
-  parser.add_argument("--substeps", type=int, default=12, help="Physics substeps per 60Hz frame")
+  parser.add_argument("--substeps", type=int, default=8, help="Physics substeps per 60Hz frame")
   args = parser.parse_args()
 
   engine = GenesisSiteEngine(
