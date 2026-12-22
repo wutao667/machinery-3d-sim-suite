@@ -45,8 +45,8 @@ UI_PORT = int(os.environ.get("SITE_UI_PORT", "8081"))
 API_PORT = int(os.environ.get("SITE_API_PORT", "8082"))
 BIND_HOST = os.environ.get("SITE_HOST", "127.0.0.1")
 
-SAND_PILE_XY = (8.8, 3.0)
-GRAVEL_PILE_XY = (8.8, -3.0)
+SAND_PILE_XY = (9.5, 3.8)
+GRAVEL_PILE_XY = (9.5, -3.8)
 DUMP_BAY_XY = (-14.5, 0.0)
 WHEEL_RADIUS_LOADER = 0.81
 ROLLER_RADIUS_DOZER = 0.36
@@ -191,10 +191,8 @@ def _placeholder_jpeg(w: int, h: int, text: str) -> bytes:
 
 def _ensure_stockpile_meshes() -> tuple[pathlib.Path, pathlib.Path]:
   gf.GENESIS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-  if not SAND_MOUND_OBJ.exists():
-    trimesh.creation.cone(radius=2.15, height=1.55, sections=32).export(SAND_MOUND_OBJ)
-  if not GRAVEL_MOUND_OBJ.exists():
-    trimesh.creation.cone(radius=1.85, height=1.30, sections=32).export(GRAVEL_MOUND_OBJ)
+  trimesh.creation.cone(radius=3.50, height=3.60, sections=36).export(SAND_MOUND_OBJ)
+  trimesh.creation.cone(radius=2.95, height=2.90, sections=36).export(GRAVEL_MOUND_OBJ)
   return SAND_MOUND_OBJ, GRAVEL_MOUND_OBJ
 
 
@@ -447,8 +445,8 @@ class GenesisSiteEngine:
             gravity=(0.0, 0.0, -9.81),
         ),
         mpm_options=gs.options.MPMOptions(
-            lower_bound=(-6.5, -7.5, -0.5),
-            upper_bound=(13.5, 7.5, 4.8),
+            lower_bound=(-6.5, -8.5, -0.5),
+            upper_bound=(15.0, 8.5, 5.2),
             grid_density=self.grid_density,
             particle_size=self.particle_size,
             enable_CPIC=True,
@@ -468,10 +466,10 @@ class GenesisSiteEngine:
         show_viewer=self.show_gui,
     )
 
-    # Ground plane
+    # Ground plane (slightly cooler earth-concrete tone so golden sand mountain pops in 3D)
     scene.add_entity(
         morph=gs.morphs.Plane(),
-        surface=gs.surfaces.Rough(color=(0.64, 0.57, 0.45)),
+        surface=gs.surfaces.Rough(color=(0.50, 0.48, 0.44)),
     )
 
     # Perimeter safety cones (work zone)
@@ -504,29 +502,29 @@ class GenesisSiteEngine:
     # (avoids ~500 ms/frame CPU pysplashsurf marching-cubes surface reconstruction).
     sand = scene.add_entity(
         material=gs.materials.MPM.Sand(
-            E=1.0e6,
+            E=1.5e6,
             nu=0.25,
             rho=1650.0,
-            friction_angle=38.0,
+            friction_angle=45.0,
         ),
         morph=gs.morphs.Mesh(
             file=str(sand_obj),
             pos=(SAND_PILE_XY[0], SAND_PILE_XY[1], 0.02),
         ),
-        surface=gs.surfaces.Rough(color=(0.82, 0.67, 0.43), vis_mode="particle"),
+        surface=gs.surfaces.Rough(color=(0.88, 0.72, 0.42), vis_mode="particle"),
     )
     gravel = scene.add_entity(
         material=gs.materials.MPM.Sand(
-            E=1.8e6,
+            E=2.0e6,
             nu=0.25,
             rho=2100.0,
-            friction_angle=41.0,
+            friction_angle=48.0,
         ),
         morph=gs.morphs.Mesh(
             file=str(gravel_obj),
             pos=(GRAVEL_PILE_XY[0], GRAVEL_PILE_XY[1], 0.02),
         ),
-        surface=gs.surfaces.Rough(color=(0.42, 0.44, 0.48), vis_mode="particle"),
+        surface=gs.surfaces.Rough(color=(0.38, 0.40, 0.44), vis_mode="particle"),
     )
 
     # Dynamically load every deployed machine in the fleet directly from assets/*/model.xml
@@ -1163,9 +1161,9 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
 def main() -> None:
   parser = argparse.ArgumentParser(description="Genesis GPU MPM Multi-Machine Construction Site")
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
-  parser.add_argument("--grid-density", type=float, default=12.0, help="MPM grid density (cells/m)")
-  parser.add_argument("--particle-size", type=float, default=0.075, help="MPM particle diameter (m)")
-  parser.add_argument("--substeps", type=int, default=8, help="Physics substeps per 60Hz frame")
+  parser.add_argument("--grid-density", type=float, default=10.0, help="MPM grid density (cells/m)")
+  parser.add_argument("--particle-size", type=float, default=0.115, help="MPM particle diameter (m)")
+  parser.add_argument("--substeps", type=int, default=10, help="Physics substeps per 60Hz frame")
   args = parser.parse_args()
 
   engine = GenesisSiteEngine(

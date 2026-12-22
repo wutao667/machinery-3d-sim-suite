@@ -89,7 +89,11 @@
             <body name="bucket" pos="0 0 0">
               <joint name="bucket_curl" type="hinge" pos="4.95 -0.10 1.42" axis="0 -1 0" range="-1.20 1.10" damping="12000" armature="280"/>
               <geom name="bucket_visual" class="visual" mesh="bucket_vis" material="exc_bucket_mat"/>
-              <geom name="bucket_col" class="collision" type="box" pos="5.20 -0.10 0.68" size="0.58 0.56 0.48" mass="850"/>
+              <!-- Hollow Bucket Multi-Plate Collision Geometry (open cavity toward -X/+Z for real MPM sand!) -->
+              <geom name="bucket_bottom_col" class="collision" type="box" pos="5.12 -0.10 0.14" size="0.68 0.58 0.06" mass="350"/>
+              <geom name="bucket_back_col" class="collision" type="box" pos="5.80 -0.10 0.78" size="0.06 0.58 0.65" mass="300"/>
+              <geom name="bucket_left_cheek_col" class="collision" type="box" pos="5.18 0.46 0.65" size="0.62 0.045 0.54" mass="100"/>
+              <geom name="bucket_right_cheek_col" class="collision" type="box" pos="5.18 -0.66 0.65" size="0.62 0.045 0.54" mass="100"/>
               <site name="bucket_edge_site" group="4" pos="4.45 -0.10 0.12" size="0.06"/>
             </body>
           </body>
