@@ -943,7 +943,15 @@ class GenesisSiteEngine:
             spd, trn = st.speed_mps, st.steer_or_turn
           self._drive_machine(m, st, spd, trn)
 
-        self.scene.step()
+        try:
+          self.scene.step()
+        except Exception as exc:
+          print(f"[GenesisSite] Physics stability exception ({exc}); auto-recovering scene...", flush=True)
+          self.machine_states = {}
+          self._build_scene()
+          step_idx = 0
+          last_t = time.perf_counter()
+          continue
         self.sim_time += dt
         step_idx += 1
 
@@ -1169,7 +1177,7 @@ def main() -> None:
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
   parser.add_argument("--grid-density", type=float, default=7.5, help="MPM grid density (cells/m)")
   parser.add_argument("--particle-size", type=float, default=0.165, help="MPM particle diameter (m)")
-  parser.add_argument("--substeps", type=int, default=5, help="Physics substeps per 60Hz frame")
+  parser.add_argument("--substeps", type=int, default=7, help="Physics substeps per 60Hz frame")
   args = parser.parse_args()
 
   engine = GenesisSiteEngine(
