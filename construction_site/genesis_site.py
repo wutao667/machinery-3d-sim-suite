@@ -445,8 +445,8 @@ class GenesisSiteEngine:
             gravity=(0.0, 0.0, -9.81),
         ),
         mpm_options=gs.options.MPMOptions(
-            lower_bound=(-6.5, -8.5, -0.5),
-            upper_bound=(15.0, 8.5, 5.2),
+            lower_bound=(-4.0, -8.0, -0.5),
+            upper_bound=(14.5, 8.0, 4.8),
             grid_density=self.grid_density,
             particle_size=self.particle_size,
             enable_CPIC=True,
@@ -497,15 +497,18 @@ class GenesisSiteEngine:
           surface=gs.surfaces.Rough(color=(0.48, 0.50, 0.54)),
       )
 
-    # Real GPU MPM Sand & Gravel Stockpiles
-    # Use vis_mode="particle" for real-time GPU instanced particle rendering
-    # (avoids ~500 ms/frame CPU pysplashsurf marching-cubes surface reconstruction).
+    # Real GPU MPM Cohesive Soil/Clay & Gravel Stockpiles (ElastoPlastic Von Mises)
+    # Low-elasticity cohesive model ("clay/cake" chunking): stands tall as a solid mound,
+    # shears off in cohesive clumps into hollow buckets, and runs at high FPS with substeps=5.
     sand = scene.add_entity(
-        material=gs.materials.MPM.Sand(
-            E=1.5e6,
+        material=gs.materials.MPM.ElastoPlastic(
+            E=2.2e5,
             nu=0.25,
             rho=1650.0,
-            friction_angle=45.0,
+            use_von_mises=True,
+            von_mises_yield_stress=6500.0,
+            yield_lower=0.025,
+            yield_higher=0.0045,
         ),
         morph=gs.morphs.Mesh(
             file=str(sand_obj),
@@ -514,11 +517,14 @@ class GenesisSiteEngine:
         surface=gs.surfaces.Rough(color=(0.88, 0.72, 0.42), vis_mode="particle"),
     )
     gravel = scene.add_entity(
-        material=gs.materials.MPM.Sand(
-            E=2.0e6,
+        material=gs.materials.MPM.ElastoPlastic(
+            E=3.0e5,
             nu=0.25,
-            rho=2100.0,
-            friction_angle=48.0,
+            rho=2050.0,
+            use_von_mises=True,
+            von_mises_yield_stress=8500.0,
+            yield_lower=0.022,
+            yield_higher=0.0040,
         ),
         morph=gs.morphs.Mesh(
             file=str(gravel_obj),
@@ -1161,9 +1167,9 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
 def main() -> None:
   parser = argparse.ArgumentParser(description="Genesis GPU MPM Multi-Machine Construction Site")
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
-  parser.add_argument("--grid-density", type=float, default=10.0, help="MPM grid density (cells/m)")
-  parser.add_argument("--particle-size", type=float, default=0.115, help="MPM particle diameter (m)")
-  parser.add_argument("--substeps", type=int, default=10, help="Physics substeps per 60Hz frame")
+  parser.add_argument("--grid-density", type=float, default=7.5, help="MPM grid density (cells/m)")
+  parser.add_argument("--particle-size", type=float, default=0.165, help="MPM particle diameter (m)")
+  parser.add_argument("--substeps", type=int, default=5, help="Physics substeps per 60Hz frame")
   args = parser.parse_args()
 
   engine = GenesisSiteEngine(
