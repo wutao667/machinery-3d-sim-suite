@@ -466,8 +466,13 @@ class GenesisSiteEngine:
         show_viewer=self.show_gui,
     )
 
-    # Ground plane (slightly cooler earth-concrete tone so golden sand mountain pops in 3D)
+    # Ground plane (high coup_friction=1.0 so MPM stockpiles grip the earth naturally)
     scene.add_entity(
+        material=gs.materials.Rigid(
+            friction=1.0,
+            coup_friction=1.0,
+            coup_restitution=0.0,
+        ),
         morph=gs.morphs.Plane(),
         surface=gs.surfaces.Rough(color=(0.50, 0.48, 0.44)),
     )
@@ -545,6 +550,11 @@ class GenesisSiteEngine:
       pos = m.get("pos", [0.0, 0.0, 0.06])
       yaw_deg = float(m.get("yaw_deg", 0.0))
       ent = scene.add_entity(
+          material=gs.materials.Rigid(
+              coup_friction=1.2,
+              coup_restitution=0.0,
+              coup_softness=0.002,
+          ),
           morph=gs.morphs.MJCF(
               file=str(meta.free_xml_path),
               pos=(float(pos[0]), float(pos[1]), max(0.05, float(pos[2]))),
