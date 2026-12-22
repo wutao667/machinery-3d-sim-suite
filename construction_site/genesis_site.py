@@ -460,6 +460,11 @@ class GenesisSiteEngine:
             camera_fov=45,
             refresh_rate=60,
         ),
+        vis_options=gs.options.VisOptions(
+            background_color=(0.74, 0.80, 0.86),
+            ambient_light=(0.35, 0.34, 0.32),
+            shadow=True,
+        ),
         show_viewer=self.show_gui,
     )
 
@@ -546,11 +551,14 @@ class GenesisSiteEngine:
       self.asset_metas[m["instance_id"]] = meta
 
     # 3 GPU cameras: Main Interactive Viewport, Cab View, Roof LiDAR Depth
+    # Explicit far=200.0 prevents Genesis's default 20m far clipping plane from cutting the ground to black!
     self.main_cam = scene.add_camera(
         res=(960, 540),
         pos=(-5.0, -13.0, 7.5),
         lookat=(3.5, 0.5, 1.0),
         fov=45,
+        near=0.2,
+        far=200.0,
         GUI=False,
     )
     self.cab_cam = scene.add_camera(
@@ -558,6 +566,8 @@ class GenesisSiteEngine:
         pos=(0.0, 0.0, 3.0),
         lookat=(8.0, 0.0, 1.5),
         fov=68,
+        near=0.15,
+        far=150.0,
         GUI=False,
     )
     self.lidar_cam = scene.add_camera(
