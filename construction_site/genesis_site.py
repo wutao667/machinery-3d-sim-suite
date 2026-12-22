@@ -502,11 +502,11 @@ class GenesisSiteEngine:
     # shears off in cohesive clumps into hollow buckets, and runs at high FPS with substeps=5.
     sand = scene.add_entity(
         material=gs.materials.MPM.ElastoPlastic(
-            E=2.2e5,
+            E=4.5e5,
             nu=0.25,
             rho=1650.0,
             use_von_mises=True,
-            von_mises_yield_stress=6500.0,
+            von_mises_yield_stress=38000.0,
             yield_lower=0.025,
             yield_higher=0.0045,
         ),
@@ -518,11 +518,11 @@ class GenesisSiteEngine:
     )
     gravel = scene.add_entity(
         material=gs.materials.MPM.ElastoPlastic(
-            E=3.0e5,
+            E=5.5e5,
             nu=0.25,
             rho=2050.0,
             use_von_mises=True,
-            von_mises_yield_stress=8500.0,
+            von_mises_yield_stress=52000.0,
             yield_lower=0.022,
             yield_higher=0.0040,
         ),
