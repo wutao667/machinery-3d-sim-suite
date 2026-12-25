@@ -51,6 +51,9 @@ BIND_HOST = os.environ.get("SITE_HOST", "127.0.0.1")
 SAND_PILE_XY = (9.5, 3.8)
 GRAVEL_PILE_XY = (9.5, -3.8)
 DUMP_BAY_XY = (-14.5, 0.0)
+MAIN_POSE = dict(pos=(-5.0, -13.0, 7.5), lookat=(3.5, 0.5, 1.0), up=(0.0, 0.0, 1.0))
+CAB_POSE = dict(pos=(0.0, 0.0, 3.0), lookat=(8.0, 0.0, 1.5), up=(0.0, 0.0, 1.0))
+LIDAR_POSE = dict(pos=(0.0, 0.0, 3.5), lookat=(8.0, 0.0, 1.5), up=(0.0, 0.0, 1.0))
 SOIL_MODES = ("full", "fast", "interactive", "off")
 PILE_CHOICES = ("both", "sand", "gravel")
 WHEEL_RADIUS_LOADER = 0.81
@@ -499,18 +502,40 @@ class GenesisSiteEngine:
       self.entities.clear()
       self._last_pose = None
 
-  def _build_scene(self) -> None:
+  def _begin_scene_change(self, message: str) -> None:
     self._last_targets.clear()
     self._last_pose = None
+    self._main_pose = None
     self._flush_images()
     self._next_frame.clear()
     with self._state_lock:
       self.rebuilding = True
-      self.status_message = "Building Genesis GPU MPM Scene..."
+      self.status_message = message
     with self._telemetry_lock:
       self._telemetry["rebuilding"] = True
       self._telemetry["status_message"] = self.status_message
 
+  def _reset_or_rebuild(self, fleet_version: int) -> None:
+    self.machine_states = {}
+    if self.scene is not None and fleet_version == self.loaded_fleet_version:
+      self._begin_scene_change("Resetting Genesis scene...")
+      try:
+        self.scene.reset()
+        # Genesis carries each camera's computed up vector into set_pose.
+        # Restore the original basis before applying the user's current view.
+        self.main_cam.set_pose(**MAIN_POSE)
+        self.cab_cam.set_pose(**CAB_POSE)
+        self.lidar_cam.set_pose(**LIDAR_POSE)
+      except Exception as exc:
+        print(f"[GenesisSite] Reset failed ({exc}), rebuilding scene", flush=True)
+      else:
+        self.sim_time = 0.0
+        self._scene_ready()
+        return
+    self._build_scene()
+
+  def _build_scene(self) -> None:
+    self._begin_scene_change("Building Genesis GPU MPM Scene...")
     fleet = self.fleet.get_state()
     self.loaded_fleet_version = fleet["version"]
     self.fleet_machines = list(fleet["machines"])
@@ -642,8 +667,7 @@ class GenesisSiteEngine:
     # Explicit far=200.0 prevents Genesis's default 20m far clipping plane from cutting the ground to black!
     self.main_cam = scene.add_camera(
         res=self.main_resolution,
-        pos=(-5.0, -13.0, 7.5),
-        lookat=(3.5, 0.5, 1.0),
+        **MAIN_POSE,
         fov=45,
         near=0.2,
         far=200.0,
@@ -651,8 +675,7 @@ class GenesisSiteEngine:
     )
     self.cab_cam = scene.add_camera(
         res=(384, 240),
-        pos=(0.0, 0.0, 3.0),
-        lookat=(8.0, 0.0, 1.5),
+        **CAB_POSE,
         fov=68,
         near=0.15,
         far=150.0,
@@ -660,8 +683,7 @@ class GenesisSiteEngine:
     )
     self.lidar_cam = scene.add_camera(
         res=(384, 240),
-        pos=(0.0, 0.0, 3.5),
-        lookat=(8.0, 0.0, 1.5),
+        **LIDAR_POSE,
         fov=68,
         near=0.2,
         far=100.0,
@@ -714,6 +736,9 @@ class GenesisSiteEngine:
         ent.set_dofs_kv(kv_vals, kv_dofs)
       self.dof_maps[iid] = dmap
 
+    self._scene_ready()
+
+  def _scene_ready(self) -> None:
     with self._state_lock:
       self.rebuilding = False
       self.reset_requested = False
@@ -1021,8 +1046,7 @@ class GenesisSiteEngine:
         self.reset_requested = True
 
       if fleet["version"] != self.loaded_fleet_version or self.reset_requested:
-        self.machine_states = {}
-        self._build_scene()
+        self._reset_or_rebuild(fleet["version"])
         step_idx = 0
         window = None
         continue

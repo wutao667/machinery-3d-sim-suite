@@ -196,6 +196,33 @@ def _adapter(original):
   return SiteGLWrapper
 
 
+def _reuse_render_passes(compile_passes, factory):
+  # These five Numba dispatchers receive the GL function table as their
+  # last argument. Only the signatures and available functions are static.
+  names = ("_forward_pass", "_shadow_mapping_pass", "_read_depth_buf",
+           "_read_color_buf", "_update_buffer_fn")
+  cached_type = passes = None
+
+  def initialize(renderer):
+    nonlocal cached_type, passes
+    if renderer.gl is not None:
+      return
+    if passes is not None:
+      # Always load addresses from the new context. Never keep its window,
+      # renderer, buffers or GL function pointers in the pass cache.
+      gl = factory()
+      if gl.wrapper_type == cached_type:
+        renderer.gl = gl
+        for name, fn in zip(names, passes):
+          setattr(renderer, name, fn)
+        return
+    compile_passes(renderer)
+    cached_type = renderer.gl.wrapper_type
+    passes = tuple(getattr(renderer, name) for name in names)
+
+  return initialize
+
+
 @contextmanager
 def render_compat(version):
   """Scope the factory change to the lifetime of the singleton Genesis engine."""
@@ -206,10 +233,15 @@ def render_compat(version):
 
   original = jit_render.GLWrapper
   factory = _adapter(original)
+  compile_passes = jit_render.JITRenderer.gen_func_ptr
+  initialize = _reuse_render_passes(compile_passes, factory)
   jit_render.GLWrapper = factory
+  jit_render.JITRenderer.gen_func_ptr = initialize
   try:
     yield
   finally:
+    if jit_render.JITRenderer.gen_func_ptr is initialize:
+      jit_render.JITRenderer.gen_func_ptr = compile_passes
     if jit_render.GLWrapper is factory:
       jit_render.GLWrapper = original
 

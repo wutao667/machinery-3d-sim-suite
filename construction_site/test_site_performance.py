@@ -11,11 +11,51 @@ import numpy as np
 
 import genesis_site as site
 from benchmark_site import Benchmark
-from genesis_compat import (_adapter, _bind_with_context_info, _update_particles,
+from genesis_compat import (_adapter, _bind_with_context_info, _reuse_render_passes, _update_particles,
                             build_small_scene, render_compat, solver_compat, use_host_camera_poses)
 
 
 class SitePerformanceTests(unittest.TestCase):
+  def test_reset_reuses_scene_and_invalidates_controls_and_camera_state(self):
+    engine = self.engine()
+    engine.loaded_fleet_version = 2
+    engine.scene = Mock()
+    engine.main_cam, engine.cab_cam, engine.lidar_cam = Mock(), Mock(), Mock()
+    engine._build_scene = Mock()
+    engine.machine_states["a"] = Mock()
+    engine._last_targets["a"] = Mock()
+    engine._last_pose = engine._main_pose = Mock()
+    engine._next_frame["main"] = 10.
+    engine.sim_time = 7.
+    engine.request_reset()
+    engine.get_main_jpg()
+    with patch("builtins.print"):
+      engine._reset_or_rebuild(2)
+    engine.scene.reset.assert_called_once_with()
+    engine._build_scene.assert_not_called()
+    engine.main_cam.set_pose.assert_called_once_with(**site.MAIN_POSE)
+    engine.cab_cam.set_pose.assert_called_once_with(**site.CAB_POSE)
+    engine.lidar_cam.set_pose.assert_called_once_with(**site.LIDAR_POSE)
+    self.assertFalse(engine.machine_states or engine._last_targets or engine._next_frame)
+    self.assertIsNone(engine._last_pose)
+    self.assertIsNone(engine._main_pose)
+    self.assertFalse(engine.reset_requested or engine.rebuilding)
+    self.assertEqual(engine.sim_time, 0.)
+    self.assertIn("main", engine._requested_views)
+
+  def test_reset_rebuilds_changed_fleet_or_failed_reset(self):
+    engine = self.engine()
+    engine.loaded_fleet_version = 3
+    engine.scene = Mock()
+    engine._build_scene = Mock()
+    engine._reset_or_rebuild(4)
+    engine.scene.reset.assert_not_called()
+    engine._build_scene.assert_called_once_with()
+    engine.scene.reset.side_effect = RuntimeError("reset failure")
+    with patch("builtins.print"):
+      engine._reset_or_rebuild(3)
+    self.assertEqual(engine._build_scene.call_count, 2)
+
   def test_vehicle_snapshot_keeps_pose_and_horizontal_speed(self):
     entity = Mock()
     entity.get_pos.return_value = site.torch.tensor([[4., -2., 8.]], requires_grad=True)
@@ -260,16 +300,45 @@ class SitePerformanceTests(unittest.TestCase):
       self.assertEqual(call(first.wrapper_instance), 6)
     self.assertEqual(sys.getrefcount(first.wrapper_instance.draw), refs)
 
+  def test_compiled_passes_reuse_signatures_but_not_gl_addresses(self):
+    signature = "first"
+
+    def factory():
+      return SimpleNamespace(wrapper_type=signature, wrapper_instance=object())
+
+    def compile_passes(renderer):
+      renderer.gl = factory()
+      for name in ("_forward_pass", "_shadow_mapping_pass", "_read_depth_buf",
+                   "_read_color_buf", "_update_buffer_fn"):
+        setattr(renderer, name, object())
+
+    compile_mock = Mock(side_effect=compile_passes)
+    initialize = _reuse_render_passes(compile_mock, factory)
+    a, b, c = [SimpleNamespace(gl=None) for _ in range(3)]
+    initialize(a)
+    initialize(b)
+    initialize(b)
+    compile_mock.assert_called_once_with(a)
+    self.assertIs(a._forward_pass, b._forward_pass)
+    self.assertIsNot(a.gl.wrapper_instance, b.gl.wrapper_instance)
+    signature = "second"
+    initialize(c)
+    self.assertIsNot(c._forward_pass, b._forward_pass)
+    self.assertEqual(compile_mock.call_count, 2)
+
   @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
   def test_gl_factory_restored_after_failure(self):
     from genesis.ext.pyrender import jit_render
     original = jit_render.GLWrapper
+    compile_passes = jit_render.JITRenderer.gen_func_ptr
     with render_compat("1.7.1"):
       self.assertIs(jit_render.GLWrapper, original)
     with self.assertRaises(RuntimeError), render_compat("1.7.0"):
       self.assertIsNot(jit_render.GLWrapper, original)
+      self.assertIsNot(jit_render.JITRenderer.gen_func_ptr, compile_passes)
       raise RuntimeError("test renderer failure")
     self.assertIs(jit_render.GLWrapper, original)
+    self.assertIs(jit_render.JITRenderer.gen_func_ptr, compile_passes)
 
   def engine(self, **options):
     with patch.object(site.gf, "FleetManager"):
