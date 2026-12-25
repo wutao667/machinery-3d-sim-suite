@@ -286,6 +286,24 @@ Genesis 1.7.0 和 Quadrants 1.6.0 下，一些渲染和错误状态数组缓存�
 
 运行 `python construction_site/benchmark_resets.py --monolithic --alternate --runs 60`。在上述配置下，基准会在场景销毁时打印 `cached_views`，表示跟踪到的数组中仍有缓存视图的数量。60 次销毁后该值都为 0，按车队规模核对的车辆、粒子和图像采样一致。重建延迟中位数 661.86 ms，双车和单车的常驻内存增量分别为 31.04 和 20.82 MiB。视图计数不覆盖其他原生分配，进程常驻内存仍有增长。
 
+#### 双动态料堆的单步延迟
+
+`benchmark_site.py` 跳过前 20 步预热，在相机调度结束时记录相邻两步的时间差。输出 `step_p50_ms`、`step_p95_ms`、`step_p99_ms` 和超过 60 Hz 单步预算（16.67 ms）的比例 `over_60Hz_pct`。统计包含控制、物理、状态回读和相机调度，启用采样时也包含采样开销。异步 JPEG 编码完成时间和 HTTP 传输延迟不在测量范围内。定时测试每 60 秒及结束时分别汇报当段分布。
+
+固定步数测试会先模拟三个相机订阅者，再在同一条轨迹的后半段断开。要对比同一段铲装动作，请单独运行第二条命令，与第一条命令的前 450 步比较。
+
+```powershell
+python construction_site/benchmark_site.py --soil interactive --steps 450 --sample-state --sample-particles
+python construction_site/benchmark_site.py --soil interactive --steps 450 --sample-state --sample-particles --physics-only
+```
+
+RTX 4060、默认求解器、双动态料堆、自动铲沙的本地单次测量如下。主视角在三路订阅时为 38.24 FPS。
+
+| 前 450 步 | 步频 Hz | P50 ms | P95 ms | P99 ms | 超预算占比 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 三路订阅 | 42.81 | 21.28 | 37.63 | 41.63 | 90.9% |
+| 全程无相机 | 61.80 | 13.57 | 29.52 | 31.46 | 21.8% |
+
 ### 4. 连接远程工地服务器（可选）
 工地部署到云服务器后，可直接通过 URL 参数让 GitHub Pages 展厅联动远程工地：
 ```text

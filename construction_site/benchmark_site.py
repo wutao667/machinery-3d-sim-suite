@@ -32,6 +32,13 @@ class Benchmark(GenesisSiteEngine):
       else:
         self.process = psutil.Process()
     self.started = False
+    self.step_times = []
+
+  def _latencies(self):
+    ms = np.asarray(self.step_times) * 1000
+    p50, p95, p99 = np.percentile(ms, [50, 95, 99])
+    return (f"step_p50_ms={p50:.2f} step_p95_ms={p95:.2f} step_p99_ms={p99:.2f} "
+            f"over_60Hz_pct={100 * np.mean(ms > 1000 / 60):.1f}")
 
   def _build_scene(self):
     if self.started:
@@ -73,9 +80,12 @@ class Benchmark(GenesisSiteEngine):
       self.get_radar_jpg()
     t = time.perf_counter()
     super()._update_cameras_and_render(step_idx, *args)
-    self.camera_seconds += time.perf_counter() - t
+    now = time.perf_counter()
+    self.camera_seconds += now - t
+    if n > 0:
+      self.step_times.append(now - self.last_tick)
+    self.last_tick = now
     if self.seconds and n > 0:
-      now = time.perf_counter()
       if not all(math.isfinite(x) for a in args[1:] for x in a):
         raise RuntimeError("Non-finite vehicle pose")
       if now - self.interval_start >= 60 or now - self.start >= self.seconds:
@@ -86,7 +96,9 @@ class Benchmark(GenesisSiteEngine):
         print(f"SOAK elapsed={now-self.start:.1f}s SPS={(n-self.last_step)/span:.2f} "
               f"main_fps={(self.main_frames-self.start_frames)/span:.2f} "
               f"{self._side_rates(span)} "
-              f"mean_sps={n/(now-self.start):.2f} {rss}phase={self.get_telemetry()['phase_text']}", flush=True)
+              f"mean_sps={n/(now-self.start):.2f} {self._latencies()} {rss}phase={self.get_telemetry()['phase_text']}", flush=True)
+        self.step_times.clear()
+        self.last_tick = time.perf_counter()
         self.interval_start, self.last_step, self.start_frames = now, n, self.main_frames
         self.side_frames = dict.fromkeys(self.side_frames, 0)
         if now - self.start >= self.seconds:
@@ -107,9 +119,10 @@ class Benchmark(GenesisSiteEngine):
               f"SPS={self.steps / duration:.2f} RTF={self.steps / (60 * duration):.3f} "
               f"main_fps={(self.main_frames-self.start_frames)/duration:.2f} "
               f"{self._side_rates(duration)} "
-              f"camera_ms={1000 * self.camera_seconds / self.steps:.2f}", flush=True)
-      self.start = now
-      self.interval_start, self.last_step = now, 0
+              f"camera_ms={1000 * self.camera_seconds / self.steps:.2f} {self._latencies()}", flush=True)
+      self.step_times.clear()
+      self.last_tick = self.start = time.perf_counter()
+      self.interval_start, self.last_step = self.start, 0
       self.start_frames = self.main_frames
       self.side_frames = dict.fromkeys(self.side_frames, 0)
       self.camera_seconds = 0.0

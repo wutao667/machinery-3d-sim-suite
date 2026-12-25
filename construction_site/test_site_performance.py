@@ -287,6 +287,30 @@ class SitePerformanceTests(unittest.TestCase):
       build_small_scene(scene, "1.7.0")
     self.assertNotIn("_build_config", vars(rigid))
 
+  def test_step_latency_excludes_warmup_and_separates_idle_interval(self):
+    with patch.object(site.gf, "FleetManager"):
+      bench = Benchmark(2, "interactive", "scoop_sand")
+    ticks = [0, 1, 1, 1, 1, 1.01, 1.01, 1.04, 1.04, 2, 2, 2.01, 2.01, 2.02, 2.02, 2.02]
+    with patch.object(site.GenesisSiteEngine, "_update_cameras_and_render"), patch("builtins.print") as log, \
+         patch("benchmark_site.time.perf_counter", side_effect=ticks):
+      for i in range(20, 25):
+        bench._update_cameras_and_render(i)
+    self.assertIn("step_p50_ms=20.00 step_p95_ms=29.00 step_p99_ms=29.80 over_60Hz_pct=50.0",
+                  log.call_args_list[0].args[0])
+    self.assertIn("step_p95_ms=10.00 step_p99_ms=10.00 over_60Hz_pct=0.0", log.call_args_list[1].args[0])
+
+  def test_soak_latency_resets_after_reporting(self):
+    with patch.object(site.gf, "FleetManager"):
+      bench = Benchmark(2, "interactive", "scoop_sand", seconds=61)
+    ticks = [0, 1, 1, 1, 1, 61, 61, 61.5, 61.5, 62, 62, 62]
+    with patch.object(site.GenesisSiteEngine, "_update_cameras_and_render"), patch("builtins.print") as log, \
+         patch("benchmark_site.time.perf_counter", side_effect=ticks):
+      for i in range(20, 23):
+        bench._update_cameras_and_render(i)
+    self.assertIn("step_p95_ms=60000.00", log.call_args_list[0].args[0])
+    self.assertIn("step_p95_ms=500.00", log.call_args_list[1].args[0])
+    self.assertTrue(bench._stop_event.is_set())
+
   def test_benchmark_disconnect_discards_pending_views_and_resets_counts(self):
     with patch.object(site.gf, "FleetManager"):
       bench = Benchmark(1, "interactive", "scoop_sand")
