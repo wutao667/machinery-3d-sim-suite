@@ -253,6 +253,8 @@ class GenesisSiteEngine:
 
     # Latest encoded JPEG frames
     self._frame_lock = threading.Lock()
+    self._requested_views = set()
+    self.main_frames = 0
     self._main_jpg = _placeholder_jpeg(960, 540, "Initializing Genesis GPU MPM Construction Site...")
     self._cab_jpg = _placeholder_jpeg(384, 240, "Cab Camera Loading...")
     self._radar_jpg = _placeholder_jpeg(384, 240, "Roof LiDAR Loading...")
@@ -403,16 +405,19 @@ class GenesisSiteEngine:
 
   def get_main_jpg(self) -> bytes:
     with self._frame_lock:
+      self._requested_views.add("main")
       return self._main_jpg
 
   def get_cab_jpg(self, cam_mode: str = "cab") -> bytes:
-    self.cab_cam_mode = cam_mode
     with self._frame_lock:
+      self.cab_cam_mode = cam_mode
+      self._requested_views.add("cab")
       return self._cab_jpg
 
   def get_radar_jpg(self, view_mode: str = "dual") -> bytes:
-    self.radar_view_mode = view_mode
     with self._frame_lock:
+      self.radar_view_mode = view_mode
+      self._requested_views.add("radar")
       return self._radar_jpg
 
   def _build_scene(self) -> None:
@@ -594,6 +599,7 @@ class GenesisSiteEngine:
         GUI=False,
     )
 
+    scene.options.profiling.show_FPS = False
     scene.build()
     self.scene = scene
     self.mpm_particles = int(sand.n_particles + gravel.n_particles)
@@ -790,9 +796,7 @@ class GenesisSiteEngine:
     if pos_dofs:
       ent.control_dofs_position(pos_vals, pos_dofs)
 
-  def _update_cameras_and_render(self, step_idx: int, active_m: dict | None, active_pos: np.ndarray, active_quat: np.ndarray) -> None:
-    if self.main_cam is None:
-      return
+  def _render_main(self, active_m, active_pos) -> bytes:
     with self._state_lock:
       if self.cam_follow and active_m is not None:
         self.cam_lookat = [float(active_pos[0]) + 1.5, float(active_pos[1]), float(active_pos[2]) + 1.4]
@@ -807,11 +811,28 @@ class GenesisSiteEngine:
     self.main_cam.set_pose(pos=(cx, cy, cz), lookat=(lx, ly, lz))
 
     rgb_main, _, _, _ = self.main_cam.render(rgb=True)
-    main_jpg = _encode_jpeg(rgb_main, quality=78)
+    return _encode_jpeg(rgb_main, quality=78)
+
+  def _update_cameras_and_render(self, step_idx: int, active_m: dict | None, active_pos: np.ndarray, active_quat: np.ndarray) -> None:
+    if self.main_cam is None:
+      return
+    # Each MJPEG reader asks for its next frame. Coalesce requests across
+    # clients, keeping pending PiP requests until their next eligible step.
+    with self._frame_lock:
+      if not self._requested_views:
+        return
+      views = self._requested_views.copy()
+      if not self.paused:
+        if step_idx % 3:
+          views.discard("cab")
+        if step_idx % 4 != 1:
+          views.discard("radar")
+      self._requested_views.difference_update(views)
+    main_jpg = self._render_main(active_m, active_pos) if "main" in views else None
 
     cab_jpg = None
     radar_jpg = None
-    if active_m is not None and (step_idx % 3 == 0):
+    if active_m is not None and "cab" in views:
       meta = self.asset_metas.get(active_m["instance_id"])
       rot = _quat_to_rotmat(active_quat)
       cams = meta.cameras if meta else {}
@@ -832,7 +853,7 @@ class GenesisSiteEngine:
       lbl = f"#{self.fleet.get_state()['active_index'] + 1} {active_m['name']} · {mode}"
       cab_jpg = _encode_jpeg(rgb_cab, overlay_text=lbl, quality=78)
 
-    if active_m is not None and (step_idx % 4 == 1):
+    if active_m is not None and "radar" in views:
       meta = self.asset_metas.get(active_m["instance_id"])
       rot = _quat_to_rotmat(active_quat)
       cams = meta.cameras if meta else {}
@@ -849,7 +870,9 @@ class GenesisSiteEngine:
         )
 
     with self._frame_lock:
-      self._main_jpg = main_jpg
+      if main_jpg is not None:
+        self._main_jpg = main_jpg
+        self.main_frames += 1
       if cab_jpg is not None:
         self._cab_jpg = cab_jpg
       if radar_jpg is not None:
@@ -863,8 +886,8 @@ class GenesisSiteEngine:
     self._build_scene()
     dt = 1.0 / 60.0
     step_idx = 0
-    fps_ema = 15.0
-    last_t = time.perf_counter()
+    window = None
+    sps = main_fps = 0.0
 
     while not self._stop_event.is_set():
       fleet = self.fleet.get_state()
@@ -877,11 +900,14 @@ class GenesisSiteEngine:
         self.machine_states = {}
         self._build_scene()
         step_idx = 0
-        last_t = time.perf_counter()
+        window = None
         continue
 
       with self._state_lock:
         is_paused = self.paused
+      if window is None or window[3] != is_paused:
+        window = (time.perf_counter(), step_idx, self.main_frames, is_paused)
+        sps = main_fps = 0.0
 
       active_idx = max(0, min(fleet["active_index"], len(self.fleet_machines) - 1)) if self.fleet_machines else 0
       active_m = self.fleet_machines[active_idx] if self.fleet_machines else None
@@ -938,15 +964,14 @@ class GenesisSiteEngine:
           ent = self.entities.get(m["instance_id"])
           if ent is None:
             continue
-          pos = ent.get_pos().detach().cpu().numpy().reshape(-1)
-          quat = ent.get_quat().detach().cpu().numpy().reshape(-1)
-          yaw = math.radians(gf.quat_to_yaw_deg(tuple(quat.tolist())))
-
           if st.mode == "patrol":
             st.phase_text = "Auto Patrol"
             spd = 2.0
             trn = 0.35 * math.sin(self.sim_time * 0.45)
           elif st.mode in ("scoop_sand", "scoop_gravel"):
+            pos = ent.get_pos().detach().cpu().numpy().reshape(-1)
+            quat = ent.get_quat().detach().cpu().numpy().reshape(-1)
+            yaw = math.radians(gf.quat_to_yaw_deg(tuple(quat.tolist())))
             spd, trn = self._update_auto_loader(m, st, pos, yaw, self.sim_time, dt)
           else:
             st.phase_text = "Manual"
@@ -960,7 +985,7 @@ class GenesisSiteEngine:
           self.machine_states = {}
           self._build_scene()
           step_idx = 0
-          last_t = time.perf_counter()
+          window = None
           continue
         self.sim_time += dt
         step_idx += 1
@@ -979,16 +1004,21 @@ class GenesisSiteEngine:
       self._update_cameras_and_render(step_idx, active_m, active_pos, active_quat)
 
       now = time.perf_counter()
-      frame_dt = max(1e-4, now - last_t)
-      last_t = now
-      fps_ema = 0.9 * fps_ema + 0.1 * (1.0 / frame_dt)
+      elapsed = now - window[0]
+      if elapsed >= 1.0:
+        sps = (step_idx - window[1]) / elapsed
+        main_fps = (self.main_frames - window[2]) / elapsed
+        window = (now, step_idx, self.main_frames, is_paused)
 
       act_st = self._get_ctrl_state(active_m) if active_m else gf.MachineControlState()
       with self._telemetry_lock:
         self._telemetry = {
             "engine": "Genesis GPU MPM",
             "sim_time": round(self.sim_time, 2),
-            "fps": round(fps_ema, 1),
+            "fps": round(sps, 1),  # Legacy loop-rate field
+            "physics_sps": round(sps, 2),
+            "main_fps": round(main_fps, 2),
+            "rtf": round(sps * dt, 3),
             "paused": is_paused,
             "rebuilding": False,
             "status_message": self.status_message,
@@ -1055,9 +1085,18 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
       self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
       self._cors()
       self.end_headers()
+      previous = None
+      last_sent = 0.0
       try:
         while True:
           jpg = frame_fn()
+          now = time.monotonic()
+          # Each render publishes a new bytes object. Keep a slow heartbeat
+          # for disconnected-client detection during long scene rebuilds.
+          if jpg is previous and now - last_sent < 2.0:
+            time.sleep(interval)
+            continue
+          previous, last_sent = jpg, now
           self.wfile.write(
               b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
               + str(len(jpg)).encode()

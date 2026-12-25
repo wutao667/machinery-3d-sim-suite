@@ -166,7 +166,7 @@
 </head>
 <body>
   <div id="viewport-wrap">
-    <img id="main-stream" src="/main.mjpg" alt="Genesis 3D Viewport" />
+    <img id="main-stream" alt="Genesis 3D Viewport" />
   </div>
 
   <div id="rebuild-banner">正在重建 Genesis GPU MPM 工地场景...</div>
@@ -187,7 +187,8 @@
       <span class="badge-genesis">Genesis MPM</span>
     </div>
     <div class="stat-grid">
-      <div><div class="stat-label">实时帧率</div><div class="stat-val" id="st-fps">-- FPS</div></div>
+      <div style="grid-column: span 2;"><div class="stat-label">主画面 / 物理步频 / 实时率</div><div class="stat-val" id="st-fps">--</div></div>
+      <label><input type="checkbox" id="pip-enabled" checked /> 显示传感器画面</label>
       <div><div class="stat-label">MPM 沙石粒子</div><div class="stat-val" id="st-ptc">--</div></div>
       <div><div class="stat-label">仿真时间</div><div class="stat-val" id="st-time">0.00 s</div></div>
       <div><div class="stat-label">车速 / 航向</div><div class="stat-val" id="st-spd">0.0 m/s</div></div>
@@ -268,8 +269,25 @@
 
     const cabImg = document.getElementById("cab-img");
     const radarImg = document.getElementById("radar-img");
-    cabImg.src = SITE_API + "/stream.mjpg?cam=cab";
-    radarImg.src = SITE_API + "/radar.mjpg?view=dual";
+    const mainImg = document.getElementById("main-stream");
+    const pipEnabled = document.getElementById("pip-enabled");
+    function syncStreams() {
+      const visible = !document.hidden;
+      const pip = visible && pipEnabled.checked;
+      function connect(img, enabled, url) {
+        if (!enabled) img.removeAttribute("src");
+        else if (!img.hasAttribute("src")) img.src = url;
+      }
+      connect(mainImg, visible, "/main.mjpg");
+      connect(cabImg, pip, SITE_API + "/stream.mjpg?cam=" + document.querySelector("[data-cab].active").dataset.cab);
+      connect(radarImg, pip, SITE_API + "/radar.mjpg?view=" + document.querySelector("[data-radar].active").dataset.radar);
+      for (const panel of document.querySelectorAll(".pip-win")) {
+        panel.style.display = pip ? "" : "none";
+      }
+    }
+    pipEnabled.onchange = syncStreams;
+    document.addEventListener("visibilitychange", syncStreams);
+    syncStreams();
 
     document.getElementById("btn-back-gallery").onclick = () => window.open(GALLERY_URL, "_blank");
 
@@ -474,7 +492,9 @@
     async function pollTelemetry() {
       try {
         const t = await (await fetch("/api/telemetry")).json();
-        document.getElementById("st-fps").textContent = t.fps + " FPS";
+        document.getElementById("st-fps").textContent = t.physics_sps == null
+          ? t.fps + " FPS"
+          : `${t.main_fps} FPS / ${t.physics_sps} Hz / ${t.rtf}×`;
         document.getElementById("st-ptc").textContent = (t.mpm_particles || 0).toLocaleString();
         document.getElementById("st-time").textContent = (t.sim_time || 0).toFixed(2) + " s";
         document.getElementById("st-spd").textContent = `${t.speed_mps} m/s · ${t.yaw_deg}°`;
