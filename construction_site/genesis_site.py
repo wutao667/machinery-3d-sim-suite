@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import http.server
 import io
 import json
@@ -49,6 +50,9 @@ SAND_PILE_XY = (9.5, 3.8)
 GRAVEL_PILE_XY = (9.5, -3.8)
 DUMP_BAY_XY = (-14.5, 0.0)
 SOIL_MODES = ("full", "fast", "interactive", "off")
+PILE_CHOICES = ("both", "sand", "gravel")
+WHEEL_RADIUS_LOADER = 0.81
+ROLLER_RADIUS_DOZER = 0.36
 
 
 def site_settings(soil: str, *, grid_density=None, particle_size=None, substeps=None):
@@ -60,10 +64,6 @@ def site_settings(soil: str, *, grid_density=None, particle_size=None, substeps=
       particle_size=particle_size if particle_size is not None else (0.185 if interactive else 0.165),
       substeps=substeps if substeps is not None else (5 if interactive else 7),
   )
-
-
-WHEEL_RADIUS_LOADER = 0.81
-ROLLER_RADIUS_DOZER = 0.36
 
 
 def _depth_colormap(dist_norm: np.ndarray) -> np.ndarray:
@@ -229,10 +229,14 @@ class GenesisSiteEngine:
       particle_size: float = 0.075,
       substeps: int = 12,
       soil: str = "full",
+      active_pile: str = "both",
   ) -> None:
     if soil not in SOIL_MODES:
       raise ValueError(f"Unsupported soil mode: {soil}")
     self.soil = soil
+    if active_pile not in PILE_CHOICES or (soil == "off" and active_pile != "both"):
+      raise ValueError("A single active pile requires soil")
+    self.active_pile = active_pile
     self.main_resolution = (800, 450) if soil == "interactive" else (960, 540)
     self.show_gui = show_gui
     self.grid_density = grid_density
@@ -274,6 +278,9 @@ class GenesisSiteEngine:
     self._frame_lock = threading.Lock()
     self._main_ready = threading.Condition(self._frame_lock)
     self._requested_views = set()
+    self._encoding = {}
+    self._next_frame = {}
+    self._frame_period = {"main": 1/40, "cab": 1/10, "radar": 1/8}
     self.main_frames = 0
     self._main_jpg = _placeholder_jpeg(*self.main_resolution, "Initializing Genesis GPU MPM Construction Site...")
     self._cab_jpg = _placeholder_jpeg(384, 240, "Cab Camera Loading...")
@@ -284,6 +291,7 @@ class GenesisSiteEngine:
     self._telemetry: dict = {
         "engine": "Genesis Rigid" if self.soil == "off" else "Genesis GPU MPM",
         "soil": self.soil,
+        "active_pile": self.active_pile,
         "sim_time": 0.0,
         "fps": 0.0,
         "paused": False,
@@ -355,6 +363,9 @@ class GenesisSiteEngine:
   def apply_command(self, cmd: dict) -> None:
     if self.soil == "off" and cmd.get("mode") in ("scoop_sand", "scoop_gravel"):
       raise ValueError("Automatic scooping requires active soil")
+    if (self.active_pile != "both" and cmd.get("mode") in ("scoop_sand", "scoop_gravel")
+        and cmd["mode"] != "scoop_" + self.active_pile):
+      raise ValueError("The requested stockpile is static")
     with self._state_lock:
       if "paused" in cmd:
         self.paused = bool(cmd["paused"])
@@ -448,6 +459,8 @@ class GenesisSiteEngine:
       return self._radar_jpg
 
   def _build_scene(self) -> None:
+    self._flush_images()
+    self._next_frame.clear()
     with self._state_lock:
       self.rebuilding = True
       self.status_message = "Building Genesis GPU MPM Scene..."
@@ -541,40 +554,23 @@ class GenesisSiteEngine:
 
   def _add_stockpiles(self, scene):
     sand_obj, gravel_obj = _ensure_stockpile_meshes()
-    sand = scene.add_entity(
-        material=gs.materials.MPM.ElastoPlastic(
-            E=4.5e5,
-            nu=0.25,
-            rho=1650.0,
-            use_von_mises=True,
-            von_mises_yield_stress=38000.0,
-            yield_lower=0.025,
-            yield_higher=0.0045,
-        ),
-        morph=gs.morphs.Mesh(
-            file=str(sand_obj),
-            pos=(SAND_PILE_XY[0], SAND_PILE_XY[1], 0.02),
-        ),
-        surface=gs.surfaces.Rough(color=(0.88, 0.72, 0.42), vis_mode="particle"),
-    )
-    gravel = scene.add_entity(
-        material=gs.materials.MPM.ElastoPlastic(
-            E=5.5e5,
-            nu=0.25,
-            rho=2050.0,
-            use_von_mises=True,
-            von_mises_yield_stress=52000.0,
-            yield_lower=0.022,
-            yield_higher=0.0040,
-        ),
-        morph=gs.morphs.Mesh(
-            file=str(gravel_obj),
-            pos=(GRAVEL_PILE_XY[0], GRAVEL_PILE_XY[1], 0.02),
-        ),
-        surface=gs.surfaces.Rough(color=(0.38, 0.40, 0.44), vis_mode="particle"),
-    )
-
-    return sand, gravel
+    piles = []
+    for name, mesh, xy, color, properties in (
+        ("sand", sand_obj, SAND_PILE_XY, (0.88, 0.72, 0.42),
+         dict(E=4.5e5, rho=1650.0, von_mises_yield_stress=38000.0, yield_lower=0.025, yield_higher=0.0045)),
+        ("gravel", gravel_obj, GRAVEL_PILE_XY, (0.38, 0.40, 0.44),
+         dict(E=5.5e5, rho=2050.0, von_mises_yield_stress=52000.0, yield_lower=0.022, yield_higher=0.0040)),
+    ):
+      dynamic = self.active_pile in ("both", name)
+      morph = gs.morphs.Mesh(file=str(mesh), pos=(*xy, 0.02), fixed=not dynamic)
+      if dynamic:
+        piles.append(scene.add_entity(
+            material=gs.materials.MPM.ElastoPlastic(nu=0.25, use_von_mises=True, **properties),
+            morph=morph, surface=gs.surfaces.Rough(color=color, vis_mode="particle")))
+      else:
+        scene.add_entity(material=gs.materials.Rigid(), morph=morph,
+                         surface=gs.surfaces.Rough(color=color))
+    return piles
 
   def _finish_scene(self, scene, piles):
     # Dynamically load every deployed machine in the fleet directly from assets/*/model.xml
@@ -830,7 +826,28 @@ class GenesisSiteEngine:
     if pos_dofs:
       ent.control_dofs_position(pos_vals, pos_dofs)
 
-  def _render_main(self, active_m, active_pos) -> bytes:
+  def _flush_images(self):
+    for job in self._encoding.values():
+      job.result()
+    self._encoding.clear()
+
+  def _publish(self, view, encode, pixels, kwargs):
+    jpg = encode(pixels, **kwargs)
+    with self._main_ready:
+      if view == "main":
+        self._main_jpg = jpg
+        self.main_frames += 1
+        self._main_ready.notify_all()
+      elif view == "cab":
+        self._cab_jpg = jpg
+      else:
+        self._radar_jpg = jpg
+
+  def _queue_image(self, channel, encode, pixels, **kwargs):
+    # Renderer buffers may be reused. Workers only receive owned CPU data.
+    self._encoding[channel] = self._encoder.submit(self._publish, channel, encode, pixels.copy(), kwargs)
+
+  def _render_main(self, active_m, active_pos):
     with self._state_lock:
       if self.cam_follow and active_m is not None:
         self.cam_lookat = [float(active_pos[0]) + 1.5, float(active_pos[1]), float(active_pos[2]) + 1.4]
@@ -845,27 +862,29 @@ class GenesisSiteEngine:
     self.main_cam.set_pose(pos=(cx, cy, cz), lookat=(lx, ly, lz))
 
     rgb_main, _, _, _ = self.main_cam.render(rgb=True)
-    return _encode_jpeg(rgb_main, quality=78)
+    self._queue_image("main", _encode_jpeg, rgb_main, quality=78)
 
   def _update_cameras_and_render(self, step_idx: int, active_m: dict | None, active_pos: np.ndarray, active_quat: np.ndarray) -> None:
     if self.main_cam is None:
       return
     # Each MJPEG reader asks for its next frame. Coalesce requests across
     # clients, keeping pending PiP requests until their next eligible step.
+    for view, job in list(self._encoding.items()):
+      if job.done():
+        job.result()
+        del self._encoding[view]
+    now = time.monotonic()
     with self._frame_lock:
-      if not self._requested_views:
-        return
-      views = self._requested_views.copy()
-      if not self.paused:
-        if step_idx % 3:
-          views.discard("cab")
-        if step_idx % 4 != 1:
-          views.discard("radar")
+      views = {v for v in self._requested_views if v not in self._encoding
+               and now >= self._next_frame.get(v, 0)}
       self._requested_views.difference_update(views)
-    main_jpg = self._render_main(active_m, active_pos) if "main" in views else None
-
-    cab_jpg = None
-    radar_jpg = None
+    for v in views:
+      period = self._frame_period[v]
+      # Preserve fractional cadence across steps, without catching up a backlog.
+      due = self._next_frame.get(v, now)
+      self._next_frame[v] = (now if now - due >= period else due) + period
+    if "main" in views:
+      self._render_main(active_m, active_pos)
     if active_m is not None and "cab" in views:
       meta = self.asset_metas.get(active_m["instance_id"])
       rot = _quat_to_rotmat(active_quat)
@@ -885,7 +904,7 @@ class GenesisSiteEngine:
       self.cab_cam.set_pose(pos=tuple(cam_world.tolist()), lookat=tuple(look_world.tolist()))
       rgb_cab, _, _, _ = self.cab_cam.render(rgb=True)
       lbl = f"#{self.fleet.get_state()['active_index'] + 1} {active_m['name']} · {mode}"
-      cab_jpg = _encode_jpeg(rgb_cab, overlay_text=lbl, quality=78)
+      self._queue_image("cab", _encode_jpeg, rgb_cab, overlay_text=lbl, quality=78)
 
     if active_m is not None and "radar" in views:
       meta = self.asset_metas.get(active_m["instance_id"])
@@ -897,23 +916,19 @@ class GenesisSiteEngine:
       self.lidar_cam.set_pose(pos=tuple(l_world.tolist()), lookat=tuple(l_look.tolist()))
       _, depth_m, _, _ = self.lidar_cam.render(rgb=False, depth=True)
       if depth_m is not None:
-        radar_jpg = _render_radar_frame(
+        self._queue_image(
+            "radar", _render_radar_frame,
             depth_m,
             view=self.radar_view_mode,
             cam_height_m=float(l_world[2]),
         )
 
-    with self._frame_lock:
-      if main_jpg is not None:
-        self._main_jpg = main_jpg
-        self.main_frames += 1
-        self._main_ready.notify_all()
-      if cab_jpg is not None:
-        self._cab_jpg = cab_jpg
-      if radar_jpg is not None:
-        self._radar_jpg = radar_jpg
-
   def run_forever(self) -> None:
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="site-images") as self._encoder:
+      self._run_loop()
+      self._flush_images()
+
+  def _run_loop(self) -> None:
     backend = gs.cuda if torch.cuda.is_available() else gs.cpu
     print(f"[GenesisSite] Initializing Genesis on {backend} (PyTorch {torch.__version__})", flush=True)
     gs.init(backend=backend)
@@ -1050,6 +1065,7 @@ class GenesisSiteEngine:
         self._telemetry = {
             "engine": "Genesis Rigid" if self.soil == "off" else "Genesis GPU MPM",
             "soil": self.soil,
+            "active_pile": self.active_pile,
             "substeps": self.substeps,
             "particle_size": self.particle_size,
             "grid_density": self.grid_density,
@@ -1127,7 +1143,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
       previous = None
       last_sent = 0.0
       try:
-        while True:
+        while not engine._stop_event.is_set():
           jpg = frame_fn(previous) if interval is None else frame_fn()
           now = time.monotonic()
           # Each render publishes a new bytes object. Keep a slow heartbeat
@@ -1254,6 +1270,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
   socketserver.TCPServer.allow_reuse_address = True
   ui_srv = socketserver.ThreadingTCPServer((BIND_HOST, UI_PORT), UIHandler)
   api_srv = socketserver.ThreadingTCPServer((BIND_HOST, API_PORT), APIHandler)
+  ui_srv.daemon_threads = api_srv.daemon_threads = True
   threading.Thread(target=ui_srv.serve_forever, daemon=True, name="GenesisUIServer").start()
   threading.Thread(target=api_srv.serve_forever, daemon=True, name="GenesisAPIServer").start()
   print(f"[GenesisSite] Web UI:   http://{BIND_HOST}:{UI_PORT}/", flush=True)
@@ -1264,6 +1281,8 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
 def main() -> None:
   parser = argparse.ArgumentParser(description="Genesis GPU MPM Multi-Machine Construction Site")
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
+  parser.add_argument("--active-pile", choices=PILE_CHOICES, default="both",
+                      help="Keep the unselected pile as a fixed collision mesh")
   parser.add_argument("--soil", choices=SOIL_MODES, default="full",
                       help="full: CPIC; fast: no CPIC; interactive: lighter MPM and 800x450; off: driving only")
   parser.add_argument("--grid-density", type=float, help="MPM grid density (cells/m)")
@@ -1273,6 +1292,7 @@ def main() -> None:
 
   engine = GenesisSiteEngine(
       show_gui=args.gui,
+      active_pile=args.active_pile,
       **site_settings(args.soil, grid_density=args.grid_density,
                       particle_size=args.particle_size, substeps=args.substeps),
   )
@@ -1282,8 +1302,11 @@ def main() -> None:
   except KeyboardInterrupt:
     pass
   finally:
+    engine._stop_event.set()
     ui_srv.shutdown()
     api_srv.shutdown()
+    ui_srv.server_close()
+    api_srv.server_close()
 
 
 if __name__ == "__main__":

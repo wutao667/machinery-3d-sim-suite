@@ -72,7 +72,16 @@ python construction_site/benchmark_site.py --steps 180
 
 默认工地中，路锥和卸料区墙体位于 MPM 计算域外，仅参与刚体碰撞。若修改其位置或扩大 MPM 计算域，请重新检查 `needs_coup` 设置。
 
-基准读取当前车队，在内存中对选中车辆启用自动铲沙（请选用装载机），关闭土壤时默认巡检。预热 20 步后，连续测量三路画面开启和无订阅两个阶段，各 180 步。输出的 camera_ms 为每物理步平均相机处理耗时，含图像编码。两个阶段处于不同作业时刻，建议重复测量并避免其他进程占用 GPU。要比较相同驾驶任务下的开销，可统一用巡检模式：
+工地和基准都可使用 `--active-pile both|sand|gravel`。默认两堆均为动态材料。单堆模式只计算指定料堆的粒子，另一堆保留固定碰撞网格，无法铲取，需重启才能切换。该选项与 `--soil off` 的组合只接受默认值 `both`。
+
+```bash
+python construction_site/genesis_site.py --soil interactive --active-pile sand
+python construction_site/benchmark_site.py --soil interactive --active-pile sand --seconds 1800
+```
+
+三路相机在物理步之间按墙钟时间调度，主画面、驾驶室、雷达的目标上限分别为 40、10、8 FPS。渲染仍在仿真线程，JPEG 编码和深度图后处理使用后台线程，每路最多一个待完成任务。服务端 `main_fps` 统计完成编码的帧数。
+
+基准读取当前车队，在内存中对选中的装载机启用自动铲装（默认沙堆，单碎石堆时改为碎石），关闭土壤时默认巡检。预热 20 步后，连续测量三路画面开启和无订阅两个阶段，各 180 步。`camera_ms` 统计主线程每步相机耗时，不含后台编码耗时。指定 `--seconds` 时改为持续请求三路画面，每分钟输出步频、帧率及可选的进程常驻内存（需 psutil）。发现活动车辆位姿非有限或场景重建时测试报错。基准不包含 HTTP 传输。要比较相同驾驶任务下的开销，可统一用巡检模式：
 
 ```bash
 python construction_site/benchmark_site.py --mode patrol --soil full
@@ -80,6 +89,18 @@ python construction_site/benchmark_site.py --mode patrol --soil fast
 python construction_site/benchmark_site.py --mode patrol --soil interactive
 python construction_site/benchmark_site.py --mode patrol --soil off
 ```
+
+#### 本机验证记录（2026-12-25）
+
+RTX 4060，Genesis 1.7.0，双装载机，WA380 自动铲沙，交互模式。保留了本机已有仿真进程，结果受 GPU 共享影响。以下为每组约 40 秒的本机 HTTP 采样，逐路比较相邻 JPEG 字节，统计有效变化帧率。作业状态循环经过铲装、举升和卸料，未测量实际装载质量。
+
+| 配置 | 主画面 FPS | 驾驶室 FPS | 雷达 FPS | 物理步/秒 |
+| --- | ---: | ---: | ---: | ---: |
+| 605d5ca 双动态堆 | 26.40 | 8.82 | 6.59 | 26.40 |
+| 异步处理和分路调度，双动态堆 | 25.89 | 9.84 | 7.95 | 26.86 |
+| 异步处理和分路调度，沙堆动态、碎石固定 | 28.26 | 9.83 | 7.91 | 30.04 |
+
+单动态沙堆的 [30 分钟持续测试数据](construction_site/benchmarks/interactive_sand_4060.csv) 记录了无 HTTP 的服务端指标。三路持续请求，平均物理步频 31.45 Hz，主画面平均 28.84 FPS。首末分钟常驻内存分别为 1553.9、1745.0 MiB，仍需排查长时间渲染时的增长。用 Genesis 环境执行 `python construction_site/test_site_performance.py` 可检查料堆指令、调度与图像缓存。
 
 ### 4. 连接远程工地服务器（可选）
 工地部署到云服务器后，可直接通过 URL 参数让 GitHub Pages 展厅联动远程工地：

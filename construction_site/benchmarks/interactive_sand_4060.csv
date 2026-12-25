@@ -1,0 +1,31 @@
+elapsed_seconds,physics_sps,main_fps,cumulative_sps,rss_mib,phase
+60.0,30.93,28.41,30.93,1553.9,Approach Stockpile
+120.0,32.01,29.35,31.47,1560.5,Curl & Lift Load
+180.1,32.23,29.48,31.72,1568.0,Dump MPM Load
+240.1,32.18,29.21,31.84,1574.4,Approach Stockpile
+300.1,31.84,29.36,31.84,1580.9,Approach Stockpile
+360.1,31.96,29.21,31.86,1587.2,Scoop MPM Material
+420.1,31.63,29.03,31.83,1592.7,Curl & Lift Load
+480.1,31.77,28.95,31.82,1599.7,Approach Stockpile
+540.1,31.89,28.99,31.83,1606.2,Approach Stockpile
+600.2,31.44,28.78,31.79,1613.4,Scoop MPM Material
+660.2,31.33,28.65,31.75,1619.3,Curl & Lift Load
+720.2,31.99,29.39,31.77,1626.3,Dump MPM Load
+780.2,32.06,29.45,31.79,1633.4,Approach Stockpile
+840.2,32.13,29.23,31.81,1639.5,Approach Stockpile
+900.2,31.68,29.13,31.80,1646.3,Curl & Lift Load
+960.2,31.32,28.97,31.77,1652.2,Dump MPM Load
+1020.2,31.13,28.90,31.74,1658.9,Approach Stockpile
+1080.3,30.80,28.50,31.68,1666.0,Approach Stockpile
+1140.3,31.01,28.41,31.65,1672.5,Approach Stockpile
+1200.3,31.45,28.83,31.64,1679.1,Scoop MPM Material
+1260.3,31.52,28.89,31.63,1686.1,Curl & Lift Load
+1320.3,30.45,28.21,31.58,1692.8,Dump MPM Load
+1380.3,31.01,28.58,31.56,1699.1,Approach Stockpile
+1440.3,31.34,28.59,31.55,1706.0,Approach Stockpile
+1500.3,30.73,28.26,31.51,1712.3,Approach Stockpile
+1560.4,31.16,28.51,31.50,1718.5,Scoop MPM Material
+1620.4,30.88,28.33,31.48,1725.2,Curl & Lift Load
+1680.4,31.60,28.57,31.48,1731.4,Dump MPM Load
+1740.4,30.99,28.31,31.46,1738.2,Approach Stockpile
+1800.0,30.96,28.81,31.45,1745.0,Approach Stockpile

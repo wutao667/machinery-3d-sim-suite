@@ -444,8 +444,8 @@
         ["patrol", "Auto: Site Patrol (自动巡检)"],
       ];
       if (isLoader && t.soil !== "off") {
-        modes.push(["scoop_sand", "Auto: Scoop Sand (自动铲沙)"]);
-        modes.push(["scoop_gravel", "Auto: Scoop Gravel (自动铲碎石)"]);
+        if (t.active_pile !== "gravel") modes.push(["scoop_sand", "Auto: Scoop Sand (自动铲沙)"]);
+        if (t.active_pile !== "sand") modes.push(["scoop_gravel", "Auto: Scoop Gravel (自动铲碎石)"]);
       }
       const mb = document.getElementById("mode-buttons");
       mb.innerHTML = "";
@@ -498,7 +498,8 @@
         document.getElementById("solver-name").textContent = t.soil === "off" ? "Genesis Rigid" : "Genesis MPM";
         const soilLabel = {full: "完整", fast: "快速 · 无 CPIC", interactive: "交互 · 无 CPIC", off: "关闭 · 仅驾驶"}[t.soil];
         document.getElementById("st-ptc").textContent = t.soil === "off" ? soilLabel
-          : (t.mpm_particles || 0).toLocaleString() + (soilLabel ? " · " + soilLabel : "");
+          : (t.mpm_particles || 0).toLocaleString() + (soilLabel ? " · " + soilLabel : "")
+            + ({sand: " · 碎石固定", gravel: " · 沙堆固定"}[t.active_pile] || "");
         document.getElementById("st-time").textContent = (t.sim_time || 0).toFixed(2) + " s";
         document.getElementById("st-spd").textContent = `${t.speed_mps} m/s · ${t.yaw_deg}°`;
         document.getElementById("st-pose").textContent = `${t.phase_text} | (${t.pos_x}, ${t.pos_y}, ${t.pos_z})`;
