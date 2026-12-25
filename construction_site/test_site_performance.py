@@ -22,6 +22,47 @@ from genesis_compat import (_adapter, _bind_with_context_info, _load_gl_function
 
 
 class SitePerformanceTests(unittest.TestCase):
+  def test_idle_timeout_is_opt_in_and_headless_only(self):
+    with patch.object(site.gf, "FleetManager"):
+      self.assertEqual(site.GenesisSiteEngine().idle_timeout, 0)
+      for timeout in (-1, float("inf"), float("nan")):
+        with self.assertRaises(ValueError):
+          site.GenesisSiteEngine(idle_timeout=timeout)
+      with self.assertRaises(ValueError):
+        site.GenesisSiteEngine(show_gui=True, idle_timeout=1)
+
+  def test_streams_prevent_idle_until_last_response_ends(self):
+    with patch.object(site.gf, "FleetManager"):
+      engine = site.GenesisSiteEngine(idle_timeout=2)
+    with patch("genesis_site.time.monotonic", return_value=10) as clock:
+      self.assertFalse(engine._wait_if_idle())
+      with engine._client_request():
+        with self.assertRaises(BrokenPipeError), engine._client_request():
+          raise BrokenPipeError()
+        clock.return_value = 20
+        self.assertFalse(engine._wait_if_idle())
+      clock.return_value = 21
+      self.assertFalse(engine._wait_if_idle())
+      self.assertEqual(engine._clients, 0)
+      self.assertEqual(engine._idle_since, 20)
+
+  def test_idle_wakes_on_completed_request_without_changing_manual_pause(self):
+    with patch.object(site.gf, "FleetManager"):
+      engine = site.GenesisSiteEngine(idle_timeout=1)
+    engine.paused = True
+    engine._idle_since = 1
+
+    def request(timeout):
+      with engine._client_request():
+        self.assertTrue(engine.get_telemetry()["idle"])
+
+    with patch("genesis_site.time.monotonic", return_value=5), \
+         patch.object(engine._activity, "wait", side_effect=request) as wait:
+      self.assertTrue(engine._wait_if_idle())
+      wait.assert_called_once()
+      self.assertFalse(engine._wait_if_idle())
+      self.assertTrue(engine.paused)
+
   @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
   def test_scene_view_cleanup_is_scoped_and_handles_build_failure(self):
     from genesis.utils.misc import _reset_ndarray_with_views

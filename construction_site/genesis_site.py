@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from functools import lru_cache
 import http.server
 import io
@@ -270,7 +271,14 @@ class GenesisSiteEngine:
       active_pile: str = "both",
       monolithic: bool = False,
       step_graphs: bool = True,
+      idle_timeout: float = 0,
   ) -> None:
+    if not math.isfinite(idle_timeout) or idle_timeout < 0 or (show_gui and idle_timeout):
+      raise ValueError("Idle timeout must be finite, nonnegative and zero with the native GUI")
+    self.idle_timeout = idle_timeout
+    self._activity = threading.Condition()
+    self._clients = 0
+    self._idle_since = None
     if soil not in SOIL_MODES:
       raise ValueError(f"Unsupported soil mode: {soil}")
     self.soil = soil
@@ -1059,14 +1067,49 @@ class GenesisSiteEngine:
       finally:
         self._destroy_scene()
 
+  @contextmanager
+  def _client_request(self):
+    # Keep the simulation awake for the entire response, including MJPEG streams.
+    with self._activity:
+      self._clients += 1
+      self._activity.notify()
+    try:
+      yield
+    finally:
+      with self._activity:
+        self._clients -= 1
+        if not self._clients:
+          self._idle_since = time.monotonic()
+
+  def _wait_if_idle(self):
+    with self._activity:
+      now = time.monotonic()
+      if self._idle_since is None:
+        self._idle_since = now
+      if self._clients or now - self._idle_since < self.idle_timeout:
+        return False
+      with self._telemetry_lock:
+        self._telemetry.update(idle=True, physics_sps=0, fps=0, main_fps=0, rtf=0)
+      # A short request can finish before the simulation thread reacquires
+      # the lock. Its completion time also starts a new active interval.
+      self._idle_since = None
+      while not self._clients and self._idle_since is None and not self._stop_event.is_set():
+        self._activity.wait(timeout=0.25)
+      return True
+
   def _simulate(self) -> None:
     self._build_scene()
+    with self._activity:
+      self._idle_since = None
     dt = 1.0 / 60.0
     step_idx = 0
     window = None
     sps = main_fps = 0.0
 
     while not self._stop_event.is_set():
+      if self.idle_timeout and window is not None and self._wait_if_idle():
+        window = None
+        continue
       fleet = self.fleet.get_state()
       keys = self.get_keys()
       if keys["reset_seq"] != self._last_reset_seq:
@@ -1206,6 +1249,7 @@ class GenesisSiteEngine:
             "main_fps": round(main_fps, 2),
             "rtf": round(sps * dt, 3),
             "paused": is_paused,
+            "idle": False,
             "rebuilding": False,
             "status_message": self.status_message,
             "mpm_particles": self.mpm_particles,
@@ -1239,6 +1283,9 @@ class GenesisSiteEngine:
 
 def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.ThreadingTCPServer, socketserver.ThreadingTCPServer]:
   """Start Port 8081 (Web UI + Main Stream) and Port 8082 (Fleet Bridge + Cab/Radar API)."""
+
+  def wake_on_request(handler):
+    return engine._client_request()(handler) if engine.idle_timeout else handler
 
   class BaseHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args) -> None:
@@ -1302,6 +1349,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
       self.end_headers()
 
   class UIHandler(BaseHandler):
+    @wake_on_request
     def do_GET(self) -> None:
       parsed = urllib.parse.urlparse(self.path)
       if parsed.path in ("/", "/index.html"):
@@ -1322,6 +1370,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
         return
       self.send_error(404)
 
+    @wake_on_request
     def do_POST(self) -> None:
       parsed = urllib.parse.urlparse(self.path)
       try:
@@ -1340,6 +1389,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
       self.send_error(404)
 
   class APIHandler(BaseHandler):
+    @wake_on_request
     def do_GET(self) -> None:
       parsed = urllib.parse.urlparse(self.path)
       qs = urllib.parse.parse_qs(parsed.query)
@@ -1365,6 +1415,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
         return
       self.send_error(404)
 
+    @wake_on_request
     def do_POST(self) -> None:
       parsed = urllib.parse.urlparse(self.path)
       try:
@@ -1412,6 +1463,8 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
 def main() -> None:
   parser = argparse.ArgumentParser(description="Genesis GPU MPM Multi-Machine Construction Site")
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
+  parser.add_argument("--idle-timeout", type=float, default=0, metavar="SECONDS",
+                      help="Suspend simulation after HTTP inactivity, including automatic tasks (0 disables)")
   parser.add_argument("--no-step-graphs", action="store_true", help="Disable extra interactive CUDA graphs")
   parser.add_argument("--monolithic", action="store_true",
                       help="Experimental small-fleet solver (Genesis 1.7.0), changes trajectories")
@@ -1423,9 +1476,12 @@ def main() -> None:
   parser.add_argument("--particle-size", type=float, help="MPM particle diameter (m)")
   parser.add_argument("--substeps", type=int, help="Physics substeps per 60Hz frame")
   args = parser.parse_args()
+  if not math.isfinite(args.idle_timeout) or args.idle_timeout < 0 or (args.gui and args.idle_timeout):
+    parser.error("--idle-timeout requires finite nonnegative seconds and cannot be enabled with --gui")
 
   engine = GenesisSiteEngine(
       show_gui=args.gui,
+      idle_timeout=args.idle_timeout,
       active_pile=args.active_pile,
       monolithic=args.monolithic,
       step_graphs=not args.no_step_graphs,
