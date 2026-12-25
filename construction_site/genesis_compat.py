@@ -256,6 +256,42 @@ def _reuse_render_passes(compile_passes, factory):
 
 
 @contextmanager
+def track_scene_arrays(version):
+  """Track only arrays allocated while building this scene, without owning them."""
+  created = weakref.WeakSet()
+  if version != "1.7.0" or dist_version("quadrants") != "1.6.0":
+    yield created
+    return
+  from quadrants.lang.impl import get_runtime
+  arrays = get_runtime().ndarrays
+  before = arrays.copy()
+  try:
+    yield created
+  except BaseException:
+    created.update(array for array in arrays if array not in before)
+    release_scene_views(created)
+    raise
+  created.update(array for array in arrays if array not in before)
+
+
+def release_scene_views(arrays):
+  """Break Genesis's DLPack cache cycles left outside Simulator.destroy()."""
+  if not arrays:
+    return
+  from genesis.utils.misc import _reset_ndarray_with_views
+  for array in arrays:
+    fields = vars(array)
+    reset = fields.get("_reset")
+    if getattr(reset, "func", None) is not _reset_ndarray_with_views:
+      continue
+    # Drop only the cached views and their self-bound reset hook. External
+    # consumers still own valid storage until their last view is released.
+    for key in ("_tc", "_T_tc", "_np", "_T_np", "_reset"):
+      fields.pop(key, None)
+  arrays.clear()
+
+
+@contextmanager
 def retain_rebuild_cache(version, rebuilding):
   """Bridge the gap between old and new owners, as Genesis InteractiveScene does."""
   if version != "1.7.0" or not rebuilding:

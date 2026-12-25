@@ -38,7 +38,8 @@ import genesis as gs
 
 import genesis_fleet as gf
 from genesis_compat import (build_small_scene, cache_gl_capabilities, optimize_particle_upload,
-                            render_compat, retain_rebuild_cache, solver_compat, use_host_camera_poses)
+                            release_scene_views, render_compat, retain_rebuild_cache, solver_compat,
+                            track_scene_arrays, use_host_camera_poses)
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 UI_HTML_PATH = SITE_DIR / "genesis_web_ui.html"
@@ -359,6 +360,7 @@ class GenesisSiteEngine:
 
     # Runtime Genesis handles
     self.scene: gs.Scene | None = None
+    self._scene_arrays = None
     self.main_cam = None
     self.cab_cam = None
     self.lidar_cam = None
@@ -511,6 +513,8 @@ class GenesisSiteEngine:
       self.main_cam = self.cab_cam = self.lidar_cam = None
       self.entities.clear()
       self._last_pose = None
+      release_scene_views(self._scene_arrays)
+      self._scene_arrays = None
 
   def _begin_scene_change(self, message: str) -> None:
     self._last_targets.clear()
@@ -655,11 +659,19 @@ class GenesisSiteEngine:
     self.entities = {}
     self.asset_metas = {}
     self.dof_maps = {}
+    # Reuse metadata within this build only. Reload edited assets next time.
+    catalog = {}
+    for entry in gf.load_catalog().get("models", []):
+      catalog.setdefault(entry.get("id"), entry)
+    prepared = {}
     for m in self.fleet_machines:
-      cat_entry = gf.find_catalog_entry(m["model_id"])
+      model_id = m["model_id"]
+      cat_entry = catalog.get(model_id)
       if not cat_entry:
         continue
-      meta = gf.prepare_machine_asset(m["model_id"], cat_entry["xml_path"])
+      if model_id not in prepared:
+        prepared[model_id] = gf.prepare_machine_asset(model_id, cat_entry["xml_path"])
+      meta = prepared[model_id]
       pos = m.get("pos", [0.0, 0.0, 0.06])
       yaw_deg = float(m.get("yaw_deg", 0.0))
       ent = scene.add_entity(
@@ -705,11 +717,13 @@ class GenesisSiteEngine:
     )
 
     scene.options.profiling.show_FPS = False
-    if self.monolithic:
-      self.monolithic_active = build_small_scene(scene, gs.__version__)
-    else:
-      scene.build()
-      self.monolithic_active = False
+    with track_scene_arrays(gs.__version__) as arrays:
+      if self.monolithic:
+        self.monolithic_active = build_small_scene(scene, gs.__version__)
+      else:
+        scene.build()
+        self.monolithic_active = False
+    self._scene_arrays = arrays
     self._main_pose = None
     if not self.show_gui:
       cache_gl_capabilities(self.main_cam, gs.__version__)

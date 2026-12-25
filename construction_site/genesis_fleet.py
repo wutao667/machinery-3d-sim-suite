@@ -73,8 +73,8 @@ def prepare_machine_asset(model_id: str, rel_xml_path: str) -> MachineAssetMeta:
     src_xml = (REPO_ROOT / src_xml).resolve()
   asset_dir = src_xml.parent
 
-  tree = ET.parse(src_xml)
-  root = tree.getroot()
+  raw_xml = src_xml.read_text(encoding="utf-8")
+  root = ET.fromstring(raw_xml)
   body = root.find("./worldbody/body")
   root_body_name = body.attrib.get("name", model_id) if body is not None else model_id
 
@@ -115,7 +115,6 @@ def prepare_machine_asset(model_id: str, rel_xml_path: str) -> MachineAssetMeta:
   GENESIS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
   free_xml = GENESIS_CACHE_DIR / f"{model_id}_free.xml"
 
-  raw_xml = src_xml.read_text(encoding="utf-8")
   meshdir = str((asset_dir / "meshes").resolve()).replace("\\", "/")
   texdir = str((asset_dir / "textures").resolve()).replace("\\", "/")
   raw_xml = raw_xml.replace('meshdir="meshes"', f'meshdir="{meshdir}"')
@@ -133,7 +132,11 @@ def prepare_machine_asset(model_id: str, rel_xml_path: str) -> MachineAssetMeta:
             + raw_xml[close_gt + 1 :]
         )
 
-  free_xml.write_text(raw_xml, encoding="utf-8")
+  # A fresh timestamp invalidates file-backed mesh caches even when the
+  # generated MJCF has not changed. Compare bytes to also repair bad files.
+  generated = raw_xml.encode("utf-8")
+  if not free_xml.is_file() or free_xml.read_bytes() != generated:
+    free_xml.write_bytes(generated)
   return MachineAssetMeta(
       model_id=model_id,
       xml_path=src_xml,

@@ -32,6 +32,16 @@ class ResetBenchmark(GenesisSiteEngine):
       self.fleet.get_state = fleet_state
     self.requested_at = None
 
+  def _destroy_scene(self):
+    # Inspect the old scene's arrays without extending their lifetime.
+    tracked = self._scene_arrays.copy() if self._scene_arrays else None
+    super()._destroy_scene()
+    if tracked is not None:
+      remaining = sum(hasattr(array, "_tc") or hasattr(array, "_np") for array in tracked)
+      print(f"RESET destroyed_run={len(self.rss)} cached_views={remaining}", flush=True)
+      if remaining:
+        raise RuntimeError("Cached array views survived scene destruction")
+
   def _scene_ready(self):
     super()._scene_ready()
     if hasattr(self, "digests") and self.requested_at is None:

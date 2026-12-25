@@ -1,5 +1,7 @@
 """CPU-only checks for the site scheduler and single-pile controls."""
 import ctypes
+import functools
+import weakref
 import pathlib
 import sys
 import tempfile
@@ -15,10 +17,54 @@ import genesis_site as site
 from benchmark_site import Benchmark
 from genesis_compat import (_adapter, _bind_with_context_info, _load_gl_functions, _reuse_fill_vectors,
                             _reuse_render_passes, _update_particles,
-                            build_small_scene, render_compat, retain_rebuild_cache, solver_compat, use_host_camera_poses)
+                            build_small_scene, release_scene_views, render_compat, retain_rebuild_cache,
+                            solver_compat, track_scene_arrays, use_host_camera_poses)
 
 
 class SitePerformanceTests(unittest.TestCase):
+  @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
+  def test_scene_view_cleanup_is_scoped_and_handles_build_failure(self):
+    from genesis.utils.misc import _reset_ndarray_with_views
+
+    class Array:
+      def __init__(self):
+        self._tc = self._T_tc = object()
+        self._reset = functools.partial(_reset_ndarray_with_views, self)
+
+    before, owned, other, failed = Array(), Array(), Array(), Array()
+    other._reset = Mock()
+    runtime = SimpleNamespace(ndarrays=weakref.WeakSet([before]))
+    with patch("quadrants.lang.impl.get_runtime", return_value=runtime), \
+         patch("genesis_compat.dist_version", return_value="1.6.0"):
+      with track_scene_arrays("1.7.0") as created:
+        runtime.ndarrays.update((owned, other))
+      external = owned._tc
+      release_scene_views(created)
+      self.assertFalse(vars(owned))
+      self.assertIsNotNone(external)
+      self.assertTrue(hasattr(before, "_tc") and hasattr(other, "_tc"))
+      other._reset.assert_not_called()
+      with self.assertRaises(RuntimeError), track_scene_arrays("1.7.0"):
+        runtime.ndarrays.add(failed)
+        raise RuntimeError("failed build")
+      self.assertFalse(vars(failed))
+
+  def test_machine_cache_preserves_unchanged_file_and_reloads_source(self):
+    with tempfile.TemporaryDirectory() as root:
+      folder = pathlib.Path(root)
+      source = folder / "model.xml"
+      xml = '<mujoco><worldbody><body name="loader"></body></worldbody></mujoco>'
+      source.write_text(xml, encoding="utf-8")
+      with patch.object(site.gf, "GENESIS_CACHE_DIR", folder):
+        path = site.gf.prepare_machine_asset("unit", str(source)).free_xml_path
+        self.assertIn("<freejoint", path.read_text(encoding="utf-8"))
+        with patch.object(pathlib.Path, "write_bytes") as write:
+          site.gf.prepare_machine_asset("unit", str(source))
+          write.assert_not_called()
+        source.write_text(xml.replace("loader", "truck"), encoding="utf-8")
+        site.gf.prepare_machine_asset("unit", str(source))
+        self.assertIn("truck", path.read_text(encoding="utf-8"))
+
   def test_stockpile_files_are_only_written_when_changed(self):
     with tempfile.TemporaryDirectory() as root:
       folder = pathlib.Path(root)
