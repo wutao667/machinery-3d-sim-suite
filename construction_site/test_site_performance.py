@@ -65,6 +65,39 @@ class SitePerformanceTests(unittest.TestCase):
     with patch.object(site.gf, "FleetManager"):
       return site.GenesisSiteEngine(**options)
 
+  def test_pd_targets_are_independent_and_reissued_after_reset(self):
+    engine = self.engine()
+    state = site.gf.MachineControlState()
+    for iid in ("a", "b"):
+      engine.entities[iid] = Mock()
+      engine.dof_maps[iid] = {"drive_front_left": 1, "steer_actuator": 2}
+      engine.asset_metas[iid] = Mock(actuators={
+          "drive_front_left": Mock(kind="velocity", ctrl_lo=-1, ctrl_hi=1),
+          "steer_actuator": Mock(kind="position", ctrl_lo=-1, ctrl_hi=1),
+      })
+
+    def drive(iid, speed, steer):
+      engine._drive_machine({"instance_id": iid, "model_id": "komatsu_wa380"}, state, speed, steer)
+
+    drive("a", 2, 0)
+    drive("a", 3, 0)  # Same clamped speed.
+    drive("b", 2, 0)
+    drive("a", 3, 0.5)
+    first = engine.entities["a"]
+    first.control_dofs_velocity.assert_called_once_with([1], [1])
+    engine.entities["b"].control_dofs_velocity.assert_called_once()
+    self.assertEqual(first.control_dofs_position.call_count, 2)
+    drive("a", 0, 0.5)
+    first.control_dofs_velocity.assert_called_with([0], [1])
+    engine._last_pose = (first, None, None)
+    with patch.object(engine, "_flush_images", side_effect=InterruptedError):
+      with self.assertRaises(InterruptedError):
+        engine._build_scene()
+    self.assertIsNone(engine._last_pose)
+    drive("a", 0, 0.5)
+    self.assertEqual(first.control_dofs_velocity.call_count, 3)
+    self.assertEqual(first.control_dofs_position.call_count, 3)
+
   def test_static_pile_rejected(self):
     for pile, blocked in [("sand", "gravel"), ("gravel", "sand")]:
       engine = self.engine(active_pile=pile)

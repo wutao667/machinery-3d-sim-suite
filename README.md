@@ -111,6 +111,16 @@ RTX 4060，Genesis 1.7.0，双装载机，WA380 自动铲沙，交互模式。�
 
 用 Genesis 环境执行 `python construction_site/test_site_performance.py` 可检查料堆指令、调度、图像缓存、函数引用与兼容设置还原。
 
+#### 车辆控制性能回归
+
+无原生 GUI 时，工地按车辆和控制类型缓存已下发的 PD 目标，只下发变化的目标。自动铲装会复用同一车辆上一步结束时的遥测位姿。场景重建后两项缓存同时失效。若在仿真循环外直接修改实体控制或位姿，需同步使缓存失效。
+
+```bash
+python construction_site/benchmark_site.py --soil interactive --active-pile sand --steps 900 --physics-only --sample-state
+```
+
+`--physics-only` 从预热开始跳过所有相机请求，只跑一个计时阶段，仍然执行车辆控制和遥测。`--sample-state` 从预热第 1 步开始计数，每 50 步按车队顺序采样各车 qpos，结束后打印摘要。对比时固定车队、初始状态、驱动和步数。摘要相同只表示采样点吻合，不覆盖粒子状态和采样间隔内的运动。
+
 ### 4. 连接远程工地服务器（可选）
 工地部署到云服务器后，可直接通过 URL 参数让 GitHub Pages 展厅联动远程工地：
 ```text

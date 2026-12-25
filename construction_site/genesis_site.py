@@ -324,6 +324,8 @@ class GenesisSiteEngine:
     self.entities: dict[str, object] = {}
     self.asset_metas: dict[str, gf.MachineAssetMeta] = {}
     self.dof_maps: dict[str, dict[str, int]] = {}
+    self._last_targets = {}
+    self._last_pose = None
     self.loaded_fleet_version = -1
     self.fleet_machines: list[dict] = []
     self.mpm_particles = 0
@@ -460,6 +462,8 @@ class GenesisSiteEngine:
       return self._radar_jpg
 
   def _build_scene(self) -> None:
+    self._last_targets.clear()
+    self._last_pose = None
     self._flush_images()
     self._next_frame.clear()
     with self._state_lock:
@@ -822,10 +826,20 @@ class GenesisSiteEngine:
       set_act("boom_actuator", math.radians(st.aux1_deg))
       set_act("bucket_actuator", math.radians(st.aux2_deg))
 
-    if vel_dofs:
-      ent.control_dofs_velocity(vel_vals, vel_dofs)
-    if pos_dofs:
-      ent.control_dofs_position(pos_vals, pos_dofs)
+    # Genesis retains PD setpoints across steps. Compare the actual clamped
+    # commands, independently for each control group. GUI edits may override them.
+    for kind, dofs, values in (("velocity", vel_dofs, vel_vals), ("position", pos_dofs, pos_vals)):
+      if not dofs:
+        continue
+      key = (iid, kind)
+      target = (tuple(dofs), tuple(values))
+      if not self.show_gui and self._last_targets.get(key) == target:
+        continue
+      if kind == "velocity":
+        ent.control_dofs_velocity(values, dofs)
+      else:
+        ent.control_dofs_position(values, dofs)
+      self._last_targets[key] = target
 
   def _flush_images(self):
     for job in self._encoding.values():
@@ -1025,8 +1039,12 @@ class GenesisSiteEngine:
             spd = 2.0
             trn = 0.35 * math.sin(self.sim_time * 0.45)
           elif st.mode in ("scoop_sand", "scoop_gravel"):
-            pos = ent.get_pos().detach().cpu().numpy().reshape(-1)
-            quat = ent.get_quat().detach().cpu().numpy().reshape(-1)
+            # The last post-step snapshot is the next step's initial pose.
+            if not self.show_gui and self._last_pose is not None and self._last_pose[0] is ent:
+              _, pos, quat = self._last_pose
+            else:
+              pos = ent.get_pos().detach().cpu().numpy().reshape(-1)
+              quat = ent.get_quat().detach().cpu().numpy().reshape(-1)
             yaw = math.radians(gf.quat_to_yaw_deg(tuple(quat.tolist())))
             spd, trn = self._update_auto_loader(m, st, pos, yaw, self.sim_time, dt)
           else:
@@ -1050,10 +1068,12 @@ class GenesisSiteEngine:
       active_pos = np.zeros(3, dtype=np.float64)
       active_quat = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
       active_spd = 0.0
+      self._last_pose = None
       if active_m is not None and active_m["instance_id"] in self.entities:
         ent = self.entities[active_m["instance_id"]]
         active_pos = ent.get_pos().detach().cpu().numpy().reshape(-1).astype(np.float64)
         active_quat = ent.get_quat().detach().cpu().numpy().reshape(-1).astype(np.float64)
+        self._last_pose = (ent, active_pos, active_quat)
         vel = ent.get_vel().detach().cpu().numpy().reshape(-1)
         active_spd = float(math.hypot(float(vel[0]), float(vel[1])))
 

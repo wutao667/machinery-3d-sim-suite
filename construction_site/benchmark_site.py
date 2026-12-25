@@ -1,5 +1,6 @@
 """Run a finite auto-loader benchmark without opening HTTP ports or changing fleet.json."""
 import argparse
+import hashlib
 import math
 import time
 
@@ -7,11 +8,14 @@ from genesis_site import PILE_CHOICES, SOIL_MODES, GenesisSiteEngine, site_setti
 
 
 class Benchmark(GenesisSiteEngine):
-  def __init__(self, steps, soil, mode, seconds=0, active_pile="both"):
+  def __init__(self, steps, soil, mode, seconds=0, active_pile="both", physics_only=False, sample_state=False):
     super().__init__(active_pile=active_pile, **site_settings(soil))
     self.mode = mode
     self.camera_seconds = 0.0
     self.steps = steps
+    self.physics_only = physics_only
+    self.state_digest = hashlib.sha256() if sample_state else None
+    self.sample_count = 0
     self.seconds = seconds
     self.process = None
     if seconds:
@@ -33,7 +37,11 @@ class Benchmark(GenesisSiteEngine):
   def _update_cameras_and_render(self, step_idx, *args):
     # Simulate all three subscribers, then disconnect them.
     n = step_idx - 20
-    if self.seconds or n <= self.steps:
+    if self.state_digest is not None and step_idx % 50 == 0:
+      for entity in self.entities.values():
+        self.state_digest.update(entity.get_qpos().detach().cpu().numpy().tobytes())
+        self.sample_count += 1
+    if not self.physics_only and (self.seconds or n <= self.steps):
       self.get_main_jpg()
       self.get_cab_jpg()
       self.get_radar_jpg()
@@ -61,7 +69,8 @@ class Benchmark(GenesisSiteEngine):
       now = time.perf_counter()
       if n:
         duration = now - self.start
-        print(f"BENCH soil={self.soil} pile={self.active_pile} mode={self.mode} cameras={n == self.steps} steps={self.steps} "
+        cameras = not self.physics_only and n == self.steps
+        print(f"BENCH soil={self.soil} pile={self.active_pile} mode={self.mode} cameras={cameras} steps={self.steps} "
               f"SPS={self.steps / duration:.2f} RTF={self.steps / (60 * duration):.3f} "
               f"main_fps={(self.main_frames-self.start_frames)/duration:.2f} "
               f"camera_ms={1000 * self.camera_seconds / self.steps:.2f}", flush=True)
@@ -69,14 +78,16 @@ class Benchmark(GenesisSiteEngine):
       self.interval_start, self.last_step = now, 0
       self.start_frames = self.main_frames
       self.camera_seconds = 0.0
-      if n == 2 * self.steps:
+      if n == (self.steps if self.physics_only else 2 * self.steps):
         self._stop_event.set()
 
 
 if __name__ == "__main__":
   parser = argparse.ArgumentParser()
   parser.add_argument("--steps", type=int, default=180)
-  parser.add_argument("--seconds", type=int, default=0, help="Soak test with all views continuously requested")
+  parser.add_argument("--seconds", type=int, default=0, help="Run a timed soak test instead of fixed steps")
+  parser.add_argument("--physics-only", action="store_true", help="Skip all camera requests, including warmup")
+  parser.add_argument("--sample-state", action="store_true", help="Digest all vehicles' qpos every 50 steps")
   parser.add_argument("--soil", choices=SOIL_MODES, default="full")
   parser.add_argument("--active-pile", choices=PILE_CHOICES, default="both")
   parser.add_argument("--mode", choices=("scoop_sand", "scoop_gravel", "patrol"))
@@ -89,4 +100,9 @@ if __name__ == "__main__":
   mode = args.mode or ("patrol" if args.soil == "off" else default)
   if args.active_pile != "both" and mode not in ("patrol", default):
     parser.error("cannot scoop the static pile")
-  Benchmark(args.steps, args.soil, mode, args.seconds, args.active_pile).run_forever()
+  bench = Benchmark(args.steps, args.soil, mode, args.seconds, args.active_pile, args.physics_only, args.sample_state)
+  bench.run_forever()
+  if bench.state_digest is not None:
+    if not bench.sample_count:
+      parser.error("no state samples collected; use a longer run")
+    print("QPOS_SHA256", bench.state_digest.hexdigest(), "samples", bench.sample_count)
