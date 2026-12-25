@@ -179,16 +179,48 @@ def _functions(names):
   return namedtuple("SiteGLFunctions", names)
 
 
+def _load_gl_functions(prototypes, platform):
+  """Resolve fresh addresses for the current context using the original ABI."""
+  functions = {}
+  for name, prototype in prototypes:
+    try:
+      fn = platform.ctypesloader.buildFunction(prototype, name, platform.PLATFORM.GL)
+    except AttributeError:
+      try:
+        address = platform.PLATFORM.getExtensionProcedure(name.encode())
+      except AttributeError:
+        return None
+      if not address:
+        return None
+      fn = prototype(address)
+    functions[name] = fn
+  return functions
+
+
 def _adapter(original):
   import numba
+  prototypes = None
 
   class SiteGLWrapper(original):
     def __init__(self):
-      super().__init__()
+      nonlocal prototypes
+      resolved = None
+      if prototypes is not None:
+        from OpenGL.GL import platform
+        resolved = _load_gl_functions(prototypes, platform)
+      if resolved is None:
+        super().__init__()
+        # Genesis registers a new Numba type and 28 attribute wrappers on
+        # each construction. Retain only ctypes prototypes when the full
+        # Windows table is available. Let Genesis handle partial tables.
+        if sys.platform == "win32" and len(self.gl_funcs) == 28:
+          prototypes = tuple((name, type(fn)) for name, fn in self.gl_funcs.items())
+      else:
+        self.gl_funcs = resolved
       # In 1.7.0 unbox_glfunc imports the addresses ndarray via Numba's
       # runtime and leaves a native reference behind on every pass. Pass
       # the existing typed ctypes functions directly using Numba's built-in
-      # named tuple conversion. Keep Genesis's platform-specific loader.
+      # named tuple conversion.
       functions = _functions(tuple(self.gl_funcs))(**self.gl_funcs)
       self.wrapper_type = numba.typeof(functions)
       self.wrapper_instance = functions

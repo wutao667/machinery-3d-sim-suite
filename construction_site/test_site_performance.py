@@ -13,7 +13,8 @@ import numpy as np
 
 import genesis_site as site
 from benchmark_site import Benchmark
-from genesis_compat import (_adapter, _bind_with_context_info, _reuse_fill_vectors, _reuse_render_passes, _update_particles,
+from genesis_compat import (_adapter, _bind_with_context_info, _load_gl_functions, _reuse_fill_vectors,
+                            _reuse_render_passes, _update_particles,
                             build_small_scene, render_compat, retain_rebuild_cache, solver_compat, use_host_camera_poses)
 
 
@@ -354,6 +355,42 @@ class SitePerformanceTests(unittest.TestCase):
     for _ in range(1000):
       self.assertEqual(call(first.wrapper_instance), 6)
     self.assertEqual(sys.getrefcount(first.wrapper_instance.draw), refs)
+
+  def test_gl_resolves_exports_and_extension_addresses_for_each_context(self):
+    prototype = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)
+    exported = prototype(lambda x: x + 1)
+    extension = prototype(lambda x: x + 2)
+    platform = Mock()
+    platform.ctypesloader.buildFunction.side_effect = [exported, AttributeError()]
+    platform.PLATFORM.getExtensionProcedure.return_value = ctypes.cast(extension, ctypes.c_void_p).value
+    functions = _load_gl_functions((("a", prototype), ("b", prototype)), platform)
+    self.assertIs(functions["a"], exported)
+    self.assertEqual(functions["b"](5), 7)
+    platform.PLATFORM.getExtensionProcedure.assert_called_once_with(b"b")
+    platform.ctypesloader.buildFunction.side_effect = AttributeError()
+    platform.PLATFORM.getExtensionProcedure.return_value = None
+    self.assertIsNone(_load_gl_functions((("b", prototype),), platform))
+
+  def test_gl_adapter_falls_back_when_context_lacks_an_extension(self):
+    prototype = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)
+    calls = []
+
+    class Wrapper:
+      def __init__(self):
+        calls.append(1)
+        self.gl_funcs = {f"draw{i}": prototype(lambda x: x) for i in range(28)}
+
+    factory = _adapter(Wrapper)
+    with patch("genesis_compat.sys.platform", "win32"), patch("genesis_compat._load_gl_functions") as load:
+      first = factory()
+      load.return_value = {name: prototype(lambda x: x + 1) for name in first.gl_funcs}
+      second = factory()
+      self.assertEqual(len(calls), 1)
+      self.assertEqual(second.wrapper_instance.draw0(5), 6)
+      self.assertEqual(first.wrapper_instance.draw0(5), 5)
+      load.return_value = None
+      factory()
+      self.assertEqual(len(calls), 2)
 
   def test_compiled_passes_reuse_signatures_but_not_gl_addresses(self):
     signature = "first"
