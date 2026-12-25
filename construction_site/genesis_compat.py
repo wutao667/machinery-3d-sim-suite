@@ -1,10 +1,48 @@
-"""Scoped workarounds for two independent memory issues in Genesis 1.7.0."""
+"""Scoped memory and offscreen rendering workarounds for Genesis 1.7.0."""
 
 from collections import namedtuple
 from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from importlib.metadata import version as dist_version
 import sys
+import weakref
+
+
+def _bind_with_context_info(platform, bind, gl):
+  """Reuse this context's capabilities without skipping the actual WGL bind."""
+  window = getattr(platform, "_window", None)
+  context = getattr(window, "context", None)
+  info = gl.gl_info._gl_info
+  cached = context.get_info() if context is not None else None
+  if gl.current_context is not None or not getattr(cached, "_have_info", False):
+    return bind(platform)
+  # Pyglet's default GLInfo is invalidated on every Genesis unbind. Its
+  # per-context GLInfo already contains the extension list for this window.
+  # Do not mark the context active until switch_to actually binds it.
+  vars(info).update(vars(cached))
+  info._have_context = False
+  try:
+    return bind(platform)
+  except BaseException:
+    info.remove_active_context()
+    raise
+
+
+def cache_gl_capabilities(camera, version):
+  if sys.platform != "win32" or version != "1.7.0":
+    return
+  renderer = getattr(getattr(camera, "_rasterizer", None), "_renderer", None)
+  platform = getattr(renderer, "_platform", None)
+  if type(platform).__module__ != "genesis.ext.pyrender.platforms.pyglet_platform":
+    return
+  from pyglet import gl, version as pyglet_version
+  if pyglet_version != "2.1.19" or "make_current" in vars(platform):
+    return
+  # Only change the offscreen renderer instance. Avoid a cycle that would
+  # keep a previous window alive when a new fleet rebuilds the scene.
+  ref = weakref.ref(platform)
+  bind = type(platform).make_current
+  platform.make_current = lambda: _bind_with_context_info(ref(), bind, gl)
 
 
 @lru_cache(maxsize=8)

@@ -36,7 +36,7 @@ import trimesh
 import genesis as gs
 
 import genesis_fleet as gf
-from genesis_compat import render_compat, solver_compat
+from genesis_compat import cache_gl_capabilities, render_compat, solver_compat
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 UI_HTML_PATH = SITE_DIR / "genesis_web_ui.html"
@@ -239,6 +239,7 @@ class GenesisSiteEngine:
       raise ValueError("A single active pile requires soil")
     self.active_pile = active_pile
     self.main_resolution = (800, 450) if soil == "interactive" else (960, 540)
+    self._main_pose = None
     self.show_gui = show_gui
     self.grid_density = grid_density
     self.particle_size = particle_size
@@ -636,6 +637,9 @@ class GenesisSiteEngine:
 
     scene.options.profiling.show_FPS = False
     scene.build()
+    self._main_pose = None
+    if not self.show_gui:
+      cache_gl_capabilities(self.main_cam, gs.__version__)
     self.scene = scene
     self.mpm_particles = sum(int(p.n_particles) for p in piles)
     self.sim_time = 0.0
@@ -874,7 +878,10 @@ class GenesisSiteEngine:
     cx = lx + dist * math.cos(el) * math.cos(az)
     cy = ly + dist * math.cos(el) * math.sin(az)
     cz = max(0.5, lz + dist * math.sin(el))
-    self.main_cam.set_pose(pos=(cx, cy, cz), lookat=(lx, ly, lz))
+    pose = ((cx, cy, cz), (lx, ly, lz))
+    if self.show_gui or pose != self._main_pose:
+      self.main_cam.set_pose(pos=pose[0], lookat=pose[1])
+      self._main_pose = pose
 
     rgb_main, _, _, _ = self.main_cam.render(rgb=True)
     self._queue_image("main", _encode_jpeg, rgb_main, quality=78)

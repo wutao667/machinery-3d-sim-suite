@@ -2,17 +2,52 @@
 import ctypes
 import sys
 import unittest
+from types import SimpleNamespace
 from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import Mock, patch
 
 import numpy as np
 
 import genesis_site as site
-from genesis_compat import _adapter, render_compat, solver_compat
-
+from genesis_compat import _adapter, _bind_with_context_info, render_compat, solver_compat
 
 
 class SitePerformanceTests(unittest.TestCase):
+  def test_gl_info_preserves_binding_and_handles_failure(self):
+    context = Mock()
+    context.get_info.return_value = SimpleNamespace(_have_info=True, _have_context=True, vendor="local")
+    platform = SimpleNamespace(_window=SimpleNamespace(context=context))
+    info = SimpleNamespace(vendor="previous", remove_active_context=Mock())
+    gl = SimpleNamespace(gl_info=SimpleNamespace(_gl_info=info), current_context=object())
+    bind = Mock()
+    _bind_with_context_info(platform, bind, gl)
+    bind.assert_called_once_with(platform)
+    self.assertEqual(info.vendor, "previous")
+    gl.current_context = None
+    bind.side_effect = RuntimeError("bind failed")
+    with self.assertRaises(RuntimeError):
+      _bind_with_context_info(platform, bind, gl)
+    self.assertEqual(info.vendor, "local")
+    self.assertFalse(info._have_context)
+    info.remove_active_context.assert_called_once()
+
+  def test_fixed_pose_still_renders_and_camera_controls_invalidate_it(self):
+    engine = self.engine()
+    engine.main_cam = Mock()
+    engine.main_cam.render.return_value = (np.zeros((8, 8, 3)), None, None, None)
+    engine._queue_image = Mock()
+    for _ in range(2):
+      engine._render_main(None, None)
+    engine.main_cam.set_pose.assert_called_once()
+    self.assertEqual(engine.main_cam.render.call_count, 2)
+    engine.apply_camera({"d_az": 10})
+    engine._render_main(None, None)
+    self.assertEqual(engine.main_cam.set_pose.call_count, 2)
+    engine.apply_camera({"follow": True})
+    engine._render_main({}, (5, 0, 0))
+    engine._render_main({}, (6, 0, 0))
+    self.assertEqual(engine.main_cam.set_pose.call_count, 4)
+
   @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
   def test_solver_flags_restored(self):
     from genesis.engine.solvers.rigid.constraint import solver_breakdown as solver
