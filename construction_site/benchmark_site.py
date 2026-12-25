@@ -4,19 +4,23 @@ import hashlib
 import math
 import time
 
+import numpy as np
+
 from genesis_site import PILE_CHOICES, SOIL_MODES, GenesisSiteEngine, site_settings
 
 
 class Benchmark(GenesisSiteEngine):
   def __init__(self, steps, soil, mode, seconds=0, active_pile="both", physics_only=False, sample_state=False,
-               monolithic=False):
-    super().__init__(active_pile=active_pile, monolithic=monolithic, **site_settings(soil))
+               monolithic=False, sample_particles=False, step_graphs=True):
+    super().__init__(active_pile=active_pile, monolithic=monolithic, step_graphs=step_graphs, **site_settings(soil))
     self.mode = mode
     self.camera_seconds = 0.0
     self.side_frames = {"cab": 0, "radar": 0}
     self.steps = steps
     self.physics_only = physics_only
     self.state_digest = hashlib.sha256() if sample_state else None
+    self.particle_digest = hashlib.sha256() if sample_particles else None
+    self.particle_samples = 0
     self.sample_count = 0
     self.seconds = seconds
     self.process = None
@@ -33,7 +37,8 @@ class Benchmark(GenesisSiteEngine):
     if self.started:
       raise RuntimeError("Scene rebuilt during benchmark")
     super()._build_scene()
-    print("BENCH solver_mode=" + ("monolithic" if self.monolithic_active else "default"), flush=True)
+    mode = "monolithic" if self.monolithic_active else "default"
+    print(f"BENCH solver_mode={mode} step_graphs={self.step_graphs_active}", flush=True)
     self.started = True
     self.apply_command({"mode": self.mode})
 
@@ -49,6 +54,15 @@ class Benchmark(GenesisSiteEngine):
   def _update_cameras_and_render(self, step_idx, *args):
     # Simulate all three subscribers, then disconnect them.
     n = step_idx - 20
+    if self.particle_digest is not None and step_idx % 50 == 0:
+      from genesis.utils.misc import qd_to_torch
+      particles = self.scene.sim.mpm_solver.mpm_state.particles
+      for field in (particles.pos, particles.vel):
+        data = qd_to_torch(field).detach().cpu().numpy()
+        if not np.isfinite(data).all():
+          raise RuntimeError(f"Non-finite MPM particle state at step {step_idx}")
+        self.particle_digest.update(data.tobytes())
+      self.particle_samples += 1
     if self.state_digest is not None and step_idx % 50 == 0:
       for entity in self.entities.values():
         self.state_digest.update(entity.get_qpos().detach().cpu().numpy().tobytes())
@@ -106,14 +120,18 @@ class Benchmark(GenesisSiteEngine):
 if __name__ == "__main__":
   parser = argparse.ArgumentParser()
   parser.add_argument("--steps", type=int, default=180)
+  parser.add_argument("--no-step-graphs", action="store_true", help="Disable extra interactive CUDA graphs")
   parser.add_argument("--monolithic", action="store_true", help="Test the experimental small-fleet solver")
   parser.add_argument("--seconds", type=int, default=0, help="Run a timed soak test instead of fixed steps")
   parser.add_argument("--physics-only", action="store_true", help="Skip all camera requests, including warmup")
   parser.add_argument("--sample-state", action="store_true", help="Digest all vehicles' qpos every 50 steps")
+  parser.add_argument("--sample-particles", action="store_true", help="Digest MPM positions and velocities every 50 steps")
   parser.add_argument("--soil", choices=SOIL_MODES, default="full")
   parser.add_argument("--active-pile", choices=PILE_CHOICES, default="both")
   parser.add_argument("--mode", choices=("scoop_sand", "scoop_gravel", "patrol"))
   args = parser.parse_args()
+  if args.sample_particles and args.soil == "off":
+    parser.error("--sample-particles requires an active MPM pile")
   if args.steps < 1 or args.seconds < 0:
     parser.error("--steps must be positive and --seconds nonnegative")
   if args.soil == "off" and (args.mode not in (None, "patrol") or args.active_pile != "both"):
@@ -123,8 +141,12 @@ if __name__ == "__main__":
   if args.active_pile != "both" and mode not in ("patrol", default):
     parser.error("cannot scoop the static pile")
   bench = Benchmark(args.steps, args.soil, mode, args.seconds, args.active_pile, args.physics_only, args.sample_state,
-                    monolithic=args.monolithic)
+                    monolithic=args.monolithic, sample_particles=args.sample_particles, step_graphs=not args.no_step_graphs)
   bench.run_forever()
+  if bench.particle_digest is not None:
+    if not bench.particle_samples:
+      parser.error("no particle samples collected; use a longer run")
+    print("MPM_SHA256", bench.particle_digest.hexdigest(), "samples", bench.particle_samples)
   if bench.state_digest is not None:
     if not bench.sample_count:
       parser.error("no state samples collected; use a longer run")

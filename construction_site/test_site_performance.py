@@ -205,16 +205,36 @@ class SitePerformanceTests(unittest.TestCase):
 
   @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
   def test_solver_flags_restored(self):
+    from genesis.engine.solvers import mpm_solver
+    from genesis.engine.solvers.rigid.constraint import solver as constraint
     from genesis.engine.solvers.rigid.constraint import solver_breakdown as solver
     kernel = solver._kernel_solve_graph._primal
     before = kernel.use_graph
+    fixed = [constraint.kernel_solve_init._primal, mpm_solver.kernel_transfer_particles_to_grid._primal]
+    initial = [op.use_graph for op in fixed]
+    self.assertFalse(self.engine(soil="full").step_graphs)
+    self.assertTrue(self.engine(soil="interactive").step_graphs)
+    self.assertFalse(self.engine(soil="interactive", step_graphs=False).step_graphs)
     with patch("genesis_compat.sys.platform", "win32"), patch("genesis_compat.dist_version", return_value="1.6.0"):
-      with solver_compat("1.7.0", None):
+      with solver_compat("1.7.0", None, step_graphs=True) as active:
+        self.assertFalse(active)
         self.assertEqual(kernel.use_graph, before)
-      with self.assertRaises(RuntimeError), solver_compat("1.7.0", (8, 9)):
+      with solver_compat("1.7.0", (8, 9)) as active:
+        self.assertFalse(active)
+        self.assertEqual([op.use_graph for op in fixed], initial)
         self.assertFalse(kernel.use_graph)
-        raise RuntimeError("test solver failure")
+      with patch("quadrants.lang.kernel._GRAPH_ENABLED", False):
+        with solver_compat("1.7.0", (8, 9), step_graphs=True) as active:
+          self.assertFalse(active)
+          self.assertEqual([op.use_graph for op in fixed], initial)
+      with patch("quadrants.lang.kernel._GRAPH_ENABLED", True):
+        with self.assertRaises(RuntimeError), solver_compat("1.7.0", (8, 9), step_graphs=True) as active:
+          self.assertTrue(active)
+          self.assertTrue(all(op.use_graph for op in fixed))
+          self.assertFalse(kernel.use_graph)
+          raise RuntimeError("test solver failure")
       self.assertEqual(kernel.use_graph, before)
+      self.assertEqual([op.use_graph for op in fixed], initial)
 
   def test_gl_arguments_release_references_and_use_current_context(self):
     import numba

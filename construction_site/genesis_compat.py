@@ -215,13 +215,16 @@ def render_compat(version):
 
 
 @contextmanager
-def solver_compat(version, capability):
-  """Avoid graph replay growth in the constraint loop on the tested Windows stack."""
+def solver_compat(version, capability, *, step_graphs=False):
+  """Scope graph settings to the tested Windows stack and engine lifetime."""
   if (version != "1.7.0" or sys.platform != "win32" or capability != (8, 9)
       or dist_version("quadrants") != "1.6.0"):
-    yield
+    yield False
     return
   from genesis.engine.solvers.rigid.constraint import solver_breakdown
+  from quadrants.lang.kernel import _GRAPH_ENABLED
+
+  step_graphs = step_graphs and _GRAPH_ENABLED
 
   # Keep CUDA graphs for dynamics, collision detection and integration.
   # Quadrants still executes the same solver kernels and iteration limits.
@@ -232,4 +235,21 @@ def solver_compat(version, capability):
       if getattr(kernel, "use_graph", False):
         restore.callback(setattr, kernel, "use_graph", kernel.use_graph)
         kernel.use_graph = False
-    yield
+    if step_graphs:
+      from genesis.engine.couplers import legacy_coupler
+      from genesis.engine.solvers import base_solver, mpm_solver
+      from genesis.engine.solvers.rigid.abd import misc
+      from genesis.engine.solvers.rigid.constraint import solver
+
+      # Fixed launch sequences only. The decomposed solver's graph.do_while
+      # kernels above remain disabled even when these graphs are enabled.
+      for op in (solver.kernel_solve_init, solver._kernel_solve_monolith,
+                 misc.kernel_flush_external_wrenches, base_solver.kernel_set_time,
+                 mpm_solver.kernel_compute_F_tmp, mpm_solver.kernel_transfer_particles_to_grid,
+                 legacy_coupler.kernel_mpm_grid_update, mpm_solver.kernel_integrate_particles,
+                 mpm_solver.kernel_copy_next_to_state, mpm_solver.kernel_reset_dirty_cells):
+        kernel = op._primal
+        if not kernel.use_graph:
+          restore.callback(setattr, kernel, "use_graph", kernel.use_graph)
+          kernel.use_graph = True
+    yield step_graphs

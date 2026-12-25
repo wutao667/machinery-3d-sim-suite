@@ -255,6 +255,7 @@ class GenesisSiteEngine:
       soil: str = "full",
       active_pile: str = "both",
       monolithic: bool = False,
+      step_graphs: bool = True,
   ) -> None:
     if soil not in SOIL_MODES:
       raise ValueError(f"Unsupported soil mode: {soil}")
@@ -263,6 +264,7 @@ class GenesisSiteEngine:
       raise ValueError("A single active pile requires soil")
     self.active_pile = active_pile
     self.monolithic = monolithic
+    self.step_graphs = step_graphs and soil == "interactive"
     self.main_resolution = (800, 450) if soil == "interactive" else (960, 540)
     self._main_pose = None
     self.show_gui = show_gui
@@ -996,7 +998,9 @@ class GenesisSiteEngine:
     gs.init(backend=backend)
 
     capability = torch.cuda.get_device_capability() if backend == gs.cuda else None
-    with render_compat(gs.__version__), solver_compat(gs.__version__, capability):
+    with render_compat(gs.__version__), solver_compat(
+        gs.__version__, capability, step_graphs=self.step_graphs) as graphs_active:
+      self.step_graphs_active = graphs_active
       try:
         self._simulate()
       finally:
@@ -1140,6 +1144,7 @@ class GenesisSiteEngine:
             "soil": self.soil,
             "active_pile": self.active_pile,
             "solver_mode": "monolithic" if self.monolithic_active else "default",
+            "step_graphs": self.step_graphs_active,
             "substeps": self.substeps,
             "particle_size": self.particle_size,
             "grid_density": self.grid_density,
@@ -1355,6 +1360,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
 def main() -> None:
   parser = argparse.ArgumentParser(description="Genesis GPU MPM Multi-Machine Construction Site")
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
+  parser.add_argument("--no-step-graphs", action="store_true", help="Disable extra interactive CUDA graphs")
   parser.add_argument("--monolithic", action="store_true",
                       help="Experimental small-fleet solver (Genesis 1.7.0), changes trajectories")
   parser.add_argument("--active-pile", choices=PILE_CHOICES, default="both",
@@ -1370,6 +1376,7 @@ def main() -> None:
       show_gui=args.gui,
       active_pile=args.active_pile,
       monolithic=args.monolithic,
+      step_graphs=not args.no_step_graphs,
       **site_settings(args.soil, grid_density=args.grid_density,
                       particle_size=args.particle_size, substeps=args.substeps),
   )
