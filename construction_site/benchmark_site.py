@@ -8,8 +8,9 @@ from genesis_site import PILE_CHOICES, SOIL_MODES, GenesisSiteEngine, site_setti
 
 
 class Benchmark(GenesisSiteEngine):
-  def __init__(self, steps, soil, mode, seconds=0, active_pile="both", physics_only=False, sample_state=False):
-    super().__init__(active_pile=active_pile, **site_settings(soil))
+  def __init__(self, steps, soil, mode, seconds=0, active_pile="both", physics_only=False, sample_state=False,
+               monolithic=False):
+    super().__init__(active_pile=active_pile, monolithic=monolithic, **site_settings(soil))
     self.mode = mode
     self.camera_seconds = 0.0
     self.side_frames = {"cab": 0, "radar": 0}
@@ -32,6 +33,7 @@ class Benchmark(GenesisSiteEngine):
     if self.started:
       raise RuntimeError("Scene rebuilt during benchmark")
     super()._build_scene()
+    print("BENCH solver_mode=" + ("monolithic" if self.monolithic_active else "default"), flush=True)
     self.started = True
     self.apply_command({"mode": self.mode})
 
@@ -104,6 +106,7 @@ class Benchmark(GenesisSiteEngine):
 if __name__ == "__main__":
   parser = argparse.ArgumentParser()
   parser.add_argument("--steps", type=int, default=180)
+  parser.add_argument("--monolithic", action="store_true", help="Test the experimental small-fleet solver")
   parser.add_argument("--seconds", type=int, default=0, help="Run a timed soak test instead of fixed steps")
   parser.add_argument("--physics-only", action="store_true", help="Skip all camera requests, including warmup")
   parser.add_argument("--sample-state", action="store_true", help="Digest all vehicles' qpos every 50 steps")
@@ -119,7 +122,8 @@ if __name__ == "__main__":
   mode = args.mode or ("patrol" if args.soil == "off" else default)
   if args.active_pile != "both" and mode not in ("patrol", default):
     parser.error("cannot scoop the static pile")
-  bench = Benchmark(args.steps, args.soil, mode, args.seconds, args.active_pile, args.physics_only, args.sample_state)
+  bench = Benchmark(args.steps, args.soil, mode, args.seconds, args.active_pile, args.physics_only, args.sample_state,
+                    monolithic=args.monolithic)
   bench.run_forever()
   if bench.state_digest is not None:
     if not bench.sample_count:

@@ -1,4 +1,4 @@
-"""Scoped memory and offscreen rendering workarounds for Genesis 1.7.0."""
+"""Scoped solver and offscreen rendering adaptations for Genesis 1.7.0."""
 
 from collections import namedtuple
 from contextlib import ExitStack, contextmanager
@@ -6,6 +6,40 @@ from functools import lru_cache
 from importlib.metadata import version as dist_version
 import sys
 import weakref
+
+
+def build_small_scene(scene, version) -> bool:
+  """Select Genesis's monolithic Newton iteration for a small, single world."""
+  if version != "1.7.0":
+    raise RuntimeError("--monolithic requires Genesis 1.7.0")
+  rigid = scene.sim.rigid_solver
+  original = rigid._build_config
+  selected = False
+
+  def configure():
+    nonlocal selected
+    original()
+    config = rigid.rigid_config
+    if (rigid.n_envs_ != 1 or rigid.n_dofs > 32 or config.requires_grad
+        or config.enable_multiblock_island_factor):
+      print("[GenesisSite] Outside monolithic test range, using Genesis default", flush=True)
+      return
+    # Config is immutable and keys compiled kernels. Install a new instance
+    # before the solver allocates its data, keeping the native dispatcher.
+    fields = {key: getattr(config, key) for key in type(config).__annotations__}
+    fields["prefer_decomposed_solver"] = 0
+    rigid.rigid_config = type(config)(**fields)
+    selected = True
+    print(f"[GenesisSite] Monolithic solver selected ({rigid.n_dofs} DOFs)", flush=True)
+
+  if "_build_config" in vars(rigid):
+    raise RuntimeError("Rigid solver already has a custom configuration hook")
+  rigid._build_config = configure
+  try:
+    scene.build()
+  finally:
+    del rigid._build_config
+  return selected
 
 
 def _bind_with_context_info(platform, bind, gl):

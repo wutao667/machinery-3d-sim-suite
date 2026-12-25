@@ -36,7 +36,7 @@ import trimesh
 import genesis as gs
 
 import genesis_fleet as gf
-from genesis_compat import cache_gl_capabilities, render_compat, solver_compat
+from genesis_compat import build_small_scene, cache_gl_capabilities, render_compat, solver_compat
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 UI_HTML_PATH = SITE_DIR / "genesis_web_ui.html"
@@ -243,6 +243,7 @@ class GenesisSiteEngine:
       substeps: int = 12,
       soil: str = "full",
       active_pile: str = "both",
+      monolithic: bool = False,
   ) -> None:
     if soil not in SOIL_MODES:
       raise ValueError(f"Unsupported soil mode: {soil}")
@@ -250,6 +251,7 @@ class GenesisSiteEngine:
     if active_pile not in PILE_CHOICES or (soil == "off" and active_pile != "both"):
       raise ValueError("A single active pile requires soil")
     self.active_pile = active_pile
+    self.monolithic = monolithic
     self.main_resolution = (800, 450) if soil == "interactive" else (960, 540)
     self._main_pose = None
     self.show_gui = show_gui
@@ -474,6 +476,16 @@ class GenesisSiteEngine:
       self._requested_views.add("radar")
       return self._radar_jpg
 
+  def _destroy_scene(self) -> None:
+    # Genesis needs a live GL platform and the simulation thread's CUDA
+    # context. Cyclic GC can clear platform weakrefs before Scene.__del__.
+    if self.scene is not None:
+      self.scene.destroy()
+      self.scene = None
+      self.main_cam = self.cab_cam = self.lidar_cam = None
+      self.entities.clear()
+      self._last_pose = None
+
   def _build_scene(self) -> None:
     self._last_targets.clear()
     self._last_pose = None
@@ -491,11 +503,7 @@ class GenesisSiteEngine:
     self.fleet_machines = list(fleet["machines"])
 
     if self.scene is not None:
-      try:
-        del self.scene
-      except Exception:
-        pass
-      self.scene = None
+      self._destroy_scene()
       if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
@@ -648,7 +656,11 @@ class GenesisSiteEngine:
     )
 
     scene.options.profiling.show_FPS = False
-    scene.build()
+    if self.monolithic:
+      self.monolithic_active = build_small_scene(scene, gs.__version__)
+    else:
+      scene.build()
+      self.monolithic_active = False
     self._main_pose = None
     if not self.show_gui:
       cache_gl_capabilities(self.main_cam, gs.__version__)
@@ -970,7 +982,10 @@ class GenesisSiteEngine:
 
     capability = torch.cuda.get_device_capability() if backend == gs.cuda else None
     with render_compat(gs.__version__), solver_compat(gs.__version__, capability):
-      self._simulate()
+      try:
+        self._simulate()
+      finally:
+        self._destroy_scene()
 
   def _simulate(self) -> None:
     self._build_scene()
@@ -1112,6 +1127,7 @@ class GenesisSiteEngine:
             "engine": "Genesis Rigid" if self.soil == "off" else "Genesis GPU MPM",
             "soil": self.soil,
             "active_pile": self.active_pile,
+            "solver_mode": "monolithic" if self.monolithic_active else "default",
             "substeps": self.substeps,
             "particle_size": self.particle_size,
             "grid_density": self.grid_density,
@@ -1327,6 +1343,8 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
 def main() -> None:
   parser = argparse.ArgumentParser(description="Genesis GPU MPM Multi-Machine Construction Site")
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
+  parser.add_argument("--monolithic", action="store_true",
+                      help="Experimental small-fleet solver (Genesis 1.7.0), changes trajectories")
   parser.add_argument("--active-pile", choices=PILE_CHOICES, default="both",
                       help="Keep the unselected pile as a fixed collision mesh")
   parser.add_argument("--soil", choices=SOIL_MODES, default="full",
@@ -1339,6 +1357,7 @@ def main() -> None:
   engine = GenesisSiteEngine(
       show_gui=args.gui,
       active_pile=args.active_pile,
+      monolithic=args.monolithic,
       **site_settings(args.soil, grid_density=args.grid_density,
                       particle_size=args.particle_size, substeps=args.substeps),
   )

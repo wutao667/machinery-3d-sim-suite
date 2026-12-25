@@ -147,6 +147,27 @@ python construction_site/benchmark_site.py --soil interactive --active-pile sand
 
 交互模式的子步为 3.33 ms，高于本机 Genesis 给出的建议值 3.08 ms。对稳定性敏感的测试可用 `--substeps 6` 缩短子步，性能需另测。
 
+#### 小车队刚体求解选项（实验性）
+
+Genesis 1.7.0 可通过 `--monolithic` 让单个仿真环境中的小车队使用整体式牛顿迭代。它减少了多次启动 GPU 内核的开销，保持物理步长、子步、迭代上限和土壤配置。求解顺序变化会导致车辆轨迹和接触结果变化。需要复现原有轨迹时请保留默认配置。
+
+```bash
+python construction_site/genesis_site.py --soil interactive --active-pile sand --monolithic
+python construction_site/benchmark_site.py --soil interactive --active-pile sand --monolithic --steps 450 --sample-state
+python construction_site/benchmark_site.py --soil interactive --active-pile sand --monolithic --seconds 180
+```
+
+每次重建场景时重新选择。超过 32 个自由度、多环境、需要梯度或需要多块矩阵分解时回退到 Genesis 默认配置。其他 Genesis 版本不支持该参数。基准日志和 `/api/telemetry` 的 `solver_mode` 会显示实际采用的配置。该选项依赖 Genesis 内部配置接口，未修改虚拟环境。
+
+本机 RTX 4060、双装载机（26 自由度）、交互模式、动态沙堆，三路持续请求。在同一进程内依次使用默认、整体式、整体式、默认配置，每轮重新建场，预热 20 步后计时 900 步。以下为各两轮的平均值，不含 HTTP。
+
+| 配置 | 物理步频 | 主画面 FPS | 驾驶室 FPS | 雷达 FPS |
+| --- | ---: | ---: | ---: | ---: |
+| 默认 | 41.27 Hz | 35.63 | 10.02 | 8.00 |
+| 整体式 | 46.81 Hz | 36.90 | 9.99 | 7.98 |
+
+每 50 步采样两车，同配置两轮的 qpos 摘要一致。两种配置间的 36 个车辆位置样本最大差异为 7.2 cm。该值只描述本次采样，不能用作长期误差上限。另一次 180 秒整体式连续测试的平均步频为 47.74 Hz，主画面约 37 FPS，第 60 秒和第 180 秒的进程常驻内存分别为 1575.8 和 1576.3 MiB。
+
 ### 4. 连接远程工地服务器（可选）
 工地部署到云服务器后，可直接通过 URL 参数让 GitHub Pages 展厅联动远程工地：
 ```text

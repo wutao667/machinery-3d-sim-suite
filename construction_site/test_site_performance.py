@@ -4,16 +4,64 @@ import sys
 import unittest
 from types import SimpleNamespace
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from unittest.mock import Mock, patch
 
 import numpy as np
 
 import genesis_site as site
 from benchmark_site import Benchmark
-from genesis_compat import _adapter, _bind_with_context_info, render_compat, solver_compat
+from genesis_compat import _adapter, _bind_with_context_info, build_small_scene, render_compat, solver_compat
 
 
 class SitePerformanceTests(unittest.TestCase):
+  def test_destroy_scene_releases_renderer_once_before_dropping_references(self):
+    engine = self.engine()
+    scene = engine.scene = Mock()
+    camera = engine.main_cam = engine.cab_cam = engine.lidar_cam = Mock()
+    engine.entities["machine"] = Mock()
+    engine._last_pose = (engine.entities["machine"], None, None)
+    scene.destroy.side_effect = lambda: self.assertIs(engine.main_cam, camera)
+    engine._destroy_scene()
+    engine._destroy_scene()
+    scene.destroy.assert_called_once_with()
+    self.assertFalse(engine.entities)
+    self.assertIsNone(engine._last_pose)
+    self.assertIsNone(engine.scene)
+    self.assertEqual((engine.main_cam, engine.cab_cam, engine.lidar_cam), (None, None, None))
+
+  def test_monolithic_build_is_scoped_and_preserves_other_settings(self):
+    @dataclass(frozen=True)
+    class Config:
+      prefer_decomposed_solver: int = 1
+      requires_grad: bool = False
+      enable_multiblock_island_factor: bool = False
+      iterations: int = 50
+
+    class Rigid:
+      n_dofs = 26
+      n_envs_ = 1
+
+      def _build_config(self):
+        self.rigid_config = Config(iterations=37)
+
+    rigid = Rigid()
+    scene = SimpleNamespace(sim=SimpleNamespace(rigid_solver=rigid), build=lambda: rigid._build_config())
+    self.assertFalse(self.engine().monolithic)
+    with self.assertRaises(RuntimeError):
+      build_small_scene(scene, "1.8.0")
+    with patch("builtins.print"):
+      self.assertTrue(build_small_scene(scene, "1.7.0"))
+      self.assertEqual(rigid.rigid_config, Config(prefer_decomposed_solver=0, iterations=37))
+      self.assertNotIn("_build_config", vars(rigid))
+      rigid.n_dofs = 40
+      self.assertFalse(build_small_scene(scene, "1.7.0"))
+      self.assertEqual(rigid.rigid_config, Config(iterations=37))
+    scene.build = Mock(side_effect=RuntimeError("failed"))
+    with self.assertRaises(RuntimeError):
+      build_small_scene(scene, "1.7.0")
+    self.assertNotIn("_build_config", vars(rigid))
+
   def test_benchmark_disconnect_discards_pending_views_and_resets_counts(self):
     with patch.object(site.gf, "FleetManager"):
       bench = Benchmark(1, "interactive", "scoop_sand")
