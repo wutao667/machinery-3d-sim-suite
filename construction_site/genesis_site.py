@@ -32,6 +32,7 @@ import time
 import urllib.parse
 
 import numpy as np
+from numba.core.runtime import nrt
 from PIL import Image, ImageDraw
 import torch
 import trimesh
@@ -213,8 +214,23 @@ def _copy_frame(pixels: np.ndarray) -> np.ndarray:
   return pixels.copy()
 
 
-def _encode_jpeg(rgb: np.ndarray, overlay_text: str = "", quality: int = 80) -> bytes:
-  im = Image.fromarray(np.ascontiguousarray(rgb))
+def _jpeg_source(pixels: np.ndarray) -> np.ndarray | Image.Image:
+  # Genesis 1.7 allocates a fresh Numba RGBA array per offscreen read.
+  # Pillow retains the allocation and reads the rows bottom-up, ignoring alpha.
+  # Never retain a view onto a reusable renderer buffer.
+  if (gs.__version__ == "1.7.0" and pixels.ndim == 3 and pixels.shape[2] == 3
+      and pixels.dtype == np.uint8 and isinstance(pixels.base, getattr(nrt, "MemInfo", ()))):
+    h, w = pixels.shape[:2]
+    owner = pixels.base
+    if (h and w and pixels.strides == (-4*w, 4, 1) and owner.parent is None
+        and owner.refcount == 1 and memoryview(owner).nbytes == 4*w*h
+        and pixels.ctypes.data == owner.data + (h-1)*4*w):
+      return Image.frombuffer("RGBX", (w, h), owner, "raw", "RGBX", 0, -1)
+  return _copy_frame(pixels)
+
+
+def _encode_jpeg(rgb: np.ndarray | Image.Image, overlay_text: str = "", quality: int = 80) -> bytes:
+  im = rgb if isinstance(rgb, Image.Image) else Image.fromarray(np.ascontiguousarray(rgb))
   if overlay_text:
     dr = ImageDraw.Draw(im)
     dr.rectangle([0, 0, im.width, 20], fill=(10, 15, 24))
@@ -964,8 +980,8 @@ class GenesisSiteEngine:
         self._radar_jpg = jpg
 
   def _queue_image(self, channel, encode, pixels, **kwargs):
-    # Renderer buffers may be reused. Workers only receive owned CPU data.
-    self._encoding[channel] = self._encoder.submit(self._publish, channel, encode, _copy_frame(pixels), kwargs)
+    frame = _jpeg_source(pixels) if encode is _encode_jpeg and not self.show_gui else _copy_frame(pixels)
+    self._encoding[channel] = self._encoder.submit(self._publish, channel, encode, frame, kwargs)
 
   def _render_main(self, active_m, active_pos):
     with self._state_lock:

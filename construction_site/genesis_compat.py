@@ -30,6 +30,15 @@ def _translation_limits(poses):
   return limits
 
 
+@njit
+def _transpose_poses(src, dst):
+  # Fixed-size matrices allow the compiler to unroll the strided copy.
+  for k in range(len(src)):
+    for i in range(4):
+      for j in range(4):
+        dst[k, i, j] = src[k, j, i]
+
+
 def _update_particles(jit, primitives, poses):
   # Genesis 1.7.0 update_poses uses advanced indexing and transforms a
   # bounding box per instance. A particle cloud occupies one contiguous run.
@@ -38,6 +47,10 @@ def _update_particles(jit, primitives, poses):
     return False
   idx = jit._primitive_index.get(primitives[0])
   if idx is None or jit.is_instance_placed[idx] or jit.n_instances[idx] != poses.shape[1]:
+    return False
+  start, end = jit.instances_start[idx:idx + 2]
+  dst = jit.instances_pose[start:end]
+  if dst.shape != poses[0].shape:
     return False
   limits = _translation_limits(poses[0])
   if limits is None:
@@ -48,8 +61,7 @@ def _update_particles(jit, primitives, poses):
   half = (hi - lo) * 0.5
   jit.instance_bounds[idx, 0] = (centre + limits[0]) - half
   jit.instance_bounds[idx, 1] = (centre + limits[1]) + half
-  start, end = jit.instances_start[idx:idx + 2]
-  jit.instances_pose[start:end] = poses[0].swapaxes(-1, -2)
+  _transpose_poses(poses[0], dst)
   jit.is_pose_changed[idx] = True
   jit._scene.bump_revision()
   return True

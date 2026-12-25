@@ -270,6 +270,9 @@ class SitePerformanceTests(unittest.TestCase):
 
     untouched = renderer()
     self.assertFalse(_update_particles(untouched, ("missing",), poses))
+    untouched.instances_start[2] -= 1
+    self.assertFalse(_update_particles(untouched, ("sand",), poses))
+    untouched.instances_start[2] += 1
     untouched.is_instance_placed[1] = True
     self.assertFalse(_update_particles(untouched, ("sand",), poses))
     untouched.is_instance_placed[1] = False
@@ -363,6 +366,34 @@ class SitePerformanceTests(unittest.TestCase):
       bench._update_cameras_and_render(21)
       self.assertFalse(bench._requested_views)
       self.assertEqual(bench.side_frames, {"cab": 0, "radar": 0})
+
+  @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
+  def test_jpeg_retains_numba_allocation_and_preserves_overlay(self):
+    from numba import njit
+
+    @njit
+    def render(seed):
+      rgba = np.arange(48 * 96 * 4, dtype=np.uint8).reshape(48, 96, 4)
+      rgba[0, :, :] = seed
+      return rgba[::-1, :, :3]
+
+    pixels = render(17)
+    expected = site._copy_frame(pixels)
+    image = site._jpeg_source(pixels)
+    self.assertIsInstance(image, site.Image.Image)
+    self.assertEqual(image.mode, "RGBX")
+    del pixels
+    for i in range(8):
+      render(i)
+    for label in ("", "#1 SANY cab"):
+      self.assertEqual(site._encode_jpeg(image, label, 78), site._encode_jpeg(expected, label, 78))
+
+  def test_jpeg_copies_reusable_or_cropped_sources(self):
+    rgba = np.arange(48 * 96 * 4, dtype=np.uint8).reshape(48, 96, 4)
+    for pixels in (rgba[::-1, :, :3], rgba[::-1, :50, :3]):
+      frame = site._jpeg_source(pixels)
+      self.assertFalse(np.shares_memory(pixels, frame))
+      np.testing.assert_array_equal(frame, pixels)
 
   def test_frame_copy_preserves_pixels_and_owns_storage(self):
     rgba = np.arange(5 * 7 * 4, dtype=np.uint8).reshape(5, 7, 4)
