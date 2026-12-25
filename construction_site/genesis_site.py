@@ -48,7 +48,20 @@ BIND_HOST = os.environ.get("SITE_HOST", "127.0.0.1")
 SAND_PILE_XY = (9.5, 3.8)
 GRAVEL_PILE_XY = (9.5, -3.8)
 DUMP_BAY_XY = (-14.5, 0.0)
-SOIL_MODES = ("full", "fast", "off")
+SOIL_MODES = ("full", "fast", "interactive", "off")
+
+
+def site_settings(soil: str, *, grid_density=None, particle_size=None, substeps=None):
+  """Shared defaults for the CLI and benchmark. Explicit CLI options win."""
+  interactive = soil == "interactive"
+  return dict(
+      soil=soil,
+      grid_density=grid_density if grid_density is not None else (6.5 if interactive else 7.5),
+      particle_size=particle_size if particle_size is not None else (0.185 if interactive else 0.165),
+      substeps=substeps if substeps is not None else (5 if interactive else 7),
+  )
+
+
 WHEEL_RADIUS_LOADER = 0.81
 ROLLER_RADIUS_DOZER = 0.36
 
@@ -171,7 +184,7 @@ def _render_radar_frame(
 
 
 def _encode_jpeg(rgb: np.ndarray, overlay_text: str = "", quality: int = 80) -> bytes:
-  im = Image.fromarray(rgb)
+  im = Image.fromarray(np.ascontiguousarray(rgb))
   if overlay_text:
     dr = ImageDraw.Draw(im)
     dr.rectangle([0, 0, im.width, 20], fill=(10, 15, 24))
@@ -220,6 +233,7 @@ class GenesisSiteEngine:
     if soil not in SOIL_MODES:
       raise ValueError(f"Unsupported soil mode: {soil}")
     self.soil = soil
+    self.main_resolution = (800, 450) if soil == "interactive" else (960, 540)
     self.show_gui = show_gui
     self.grid_density = grid_density
     self.particle_size = particle_size
@@ -258,9 +272,10 @@ class GenesisSiteEngine:
 
     # Latest encoded JPEG frames
     self._frame_lock = threading.Lock()
+    self._main_ready = threading.Condition(self._frame_lock)
     self._requested_views = set()
     self.main_frames = 0
-    self._main_jpg = _placeholder_jpeg(960, 540, "Initializing Genesis GPU MPM Construction Site...")
+    self._main_jpg = _placeholder_jpeg(*self.main_resolution, "Initializing Genesis GPU MPM Construction Site...")
     self._cab_jpg = _placeholder_jpeg(384, 240, "Cab Camera Loading...")
     self._radar_jpg = _placeholder_jpeg(384, 240, "Roof LiDAR Loading...")
 
@@ -339,7 +354,7 @@ class GenesisSiteEngine:
 
   def apply_command(self, cmd: dict) -> None:
     if self.soil == "off" and cmd.get("mode") in ("scoop_sand", "scoop_gravel"):
-      raise ValueError("Automatic scooping requires --soil full or --soil fast")
+      raise ValueError("Automatic scooping requires active soil")
     with self._state_lock:
       if "paused" in cmd:
         self.paused = bool(cmd["paused"])
@@ -411,9 +426,13 @@ class GenesisSiteEngine:
     with self._telemetry_lock:
       return dict(self._telemetry)
 
-  def get_main_jpg(self) -> bytes:
-    with self._frame_lock:
+  def get_main_jpg(self, previous: bytes | None = None) -> bytes:
+    with self._main_ready:
       self._requested_views.add("main")
+      if previous is not None:
+        # Wake immediately on publication. A timeout keeps the TCP disconnect
+        # check alive during a slow rebuild or a stalled renderer.
+        self._main_ready.wait_for(lambda: self._main_jpg is not previous, timeout=2.0)
       return self._main_jpg
 
   def get_cab_jpg(self, cam_mode: str = "cab") -> bytes:
@@ -587,7 +606,7 @@ class GenesisSiteEngine:
     # 3 GPU cameras: Main Interactive Viewport, Cab View, Roof LiDAR Depth
     # Explicit far=200.0 prevents Genesis's default 20m far clipping plane from cutting the ground to black!
     self.main_cam = scene.add_camera(
-        res=(960, 540),
+        res=self.main_resolution,
         pos=(-5.0, -13.0, 7.5),
         lookat=(3.5, 0.5, 1.0),
         fov=45,
@@ -888,6 +907,7 @@ class GenesisSiteEngine:
       if main_jpg is not None:
         self._main_jpg = main_jpg
         self.main_frames += 1
+        self._main_ready.notify_all()
       if cab_jpg is not None:
         self._cab_jpg = cab_jpg
       if radar_jpg is not None:
@@ -1030,6 +1050,9 @@ class GenesisSiteEngine:
         self._telemetry = {
             "engine": "Genesis Rigid" if self.soil == "off" else "Genesis GPU MPM",
             "soil": self.soil,
+            "substeps": self.substeps,
+            "particle_size": self.particle_size,
+            "grid_density": self.grid_density,
             "sim_time": round(self.sim_time, 2),
             "fps": round(sps, 1),  # Legacy loop-rate field
             "physics_sps": round(sps, 2),
@@ -1095,7 +1118,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
         return {}
       return json.loads(self.rfile.read(length).decode("utf-8"))
 
-    def _stream_mjpeg(self, frame_fn, interval: float = 0.05) -> None:
+    def _stream_mjpeg(self, frame_fn, interval: float | None = None) -> None:
       self.send_response(200)
       self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
       self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -1105,11 +1128,11 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
       last_sent = 0.0
       try:
         while True:
-          jpg = frame_fn()
+          jpg = frame_fn(previous) if interval is None else frame_fn()
           now = time.monotonic()
           # Each render publishes a new bytes object. Keep a slow heartbeat
           # for disconnected-client detection during long scene rebuilds.
-          if jpg is previous and now - last_sent < 2.0:
+          if interval is not None and jpg is previous and now - last_sent < 2.0:
             time.sleep(interval)
             continue
           previous, last_sent = jpg, now
@@ -1121,7 +1144,8 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
               + b"\r\n"
           )
           self.wfile.flush()
-          time.sleep(interval)
+          if interval is not None:
+            time.sleep(interval)
       except (BrokenPipeError, ConnectionResetError, OSError):
         pass
 
@@ -1144,7 +1168,7 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
         self.wfile.write(html)
         return
       if parsed.path == "/main.mjpg":
-        self._stream_mjpeg(engine.get_main_jpg, interval=0.045)
+        self._stream_mjpeg(engine.get_main_jpg)
         return
       if parsed.path == "/api/telemetry":
         self._send_json(engine.get_telemetry())
@@ -1241,18 +1265,16 @@ def main() -> None:
   parser = argparse.ArgumentParser(description="Genesis GPU MPM Multi-Machine Construction Site")
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
   parser.add_argument("--soil", choices=SOIL_MODES, default="full",
-                      help="full: CPIC; fast: MPM without thin-wall CPIC; off: driving only, no piles")
-  parser.add_argument("--grid-density", type=float, default=7.5, help="MPM grid density (cells/m)")
-  parser.add_argument("--particle-size", type=float, default=0.165, help="MPM particle diameter (m)")
-  parser.add_argument("--substeps", type=int, default=7, help="Physics substeps per 60Hz frame")
+                      help="full: CPIC; fast: no CPIC; interactive: lighter MPM and 800x450; off: driving only")
+  parser.add_argument("--grid-density", type=float, help="MPM grid density (cells/m)")
+  parser.add_argument("--particle-size", type=float, help="MPM particle diameter (m)")
+  parser.add_argument("--substeps", type=int, help="Physics substeps per 60Hz frame")
   args = parser.parse_args()
 
   engine = GenesisSiteEngine(
       show_gui=args.gui,
-      soil=args.soil,
-      grid_density=args.grid_density,
-      particle_size=args.particle_size,
-      substeps=args.substeps,
+      **site_settings(args.soil, grid_density=args.grid_density,
+                      particle_size=args.particle_size, substeps=args.substeps),
   )
   ui_srv, api_srv = _start_http_servers(engine)
   try:

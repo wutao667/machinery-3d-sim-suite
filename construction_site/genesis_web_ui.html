@@ -496,7 +496,7 @@
           ? t.fps + " FPS"
           : `${t.main_fps} FPS / ${t.physics_sps} Hz / ${t.rtf}×`;
         document.getElementById("solver-name").textContent = t.soil === "off" ? "Genesis Rigid" : "Genesis MPM";
-        const soilLabel = {full: "完整", fast: "快速 · 无 CPIC", off: "关闭 · 仅驾驶"}[t.soil];
+        const soilLabel = {full: "完整", fast: "快速 · 无 CPIC", interactive: "交互 · 无 CPIC", off: "关闭 · 仅驾驶"}[t.soil];
         document.getElementById("st-ptc").textContent = t.soil === "off" ? soilLabel
           : (t.mpm_particles || 0).toLocaleString() + (soilLabel ? " · " + soilLabel : "");
         document.getElementById("st-time").textContent = (t.sim_time || 0).toFixed(2) + " s";

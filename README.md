@@ -65,7 +65,10 @@ python construction_site/benchmark_site.py --steps 180
 | --- | --- | --- |
 | `--soil full`（默认） | 铲装、卸料和物料接触测试 | 双料堆，开启 CPIC 薄壁接触 |
 | `--soil fast` | 快速联调 | 保留双料堆和刚体耦合，关闭 CPIC，薄壁铲斗可能漏料，不适合评估装载量 |
+| `--soil interactive` | 带双料堆的交互驾驶 | 无 CPIC，网格密度 6.5 格/米，粒径 0.185 米，5 个子步，主画面 800×450 |
 | `--soil off` | 纯驾驶和巡检 | 移除两座料堆和 MPM 求解，禁用自动铲装 |
+
+交互模式保留 1/60 秒物理步长、车辆碰撞、驾驶室和雷达输出。较粗的土壤采样和较少的子步会改变接触行为及数值稳定性，精确铲装测试请用 `full`。服务启动时显式指定的 `--grid-density`、`--particle-size`、`--substeps` 优先于预设。主视频流会在新帧就绪时发送，长时间无新帧时每两秒重复一次最近画面以检测断开。
 
 默认工地中，路锥和卸料区墙体位于 MPM 计算域外，仅参与刚体碰撞。若修改其位置或扩大 MPM 计算域，请重新检查 `needs_coup` 设置。
 
@@ -74,6 +77,7 @@ python construction_site/benchmark_site.py --steps 180
 ```bash
 python construction_site/benchmark_site.py --mode patrol --soil full
 python construction_site/benchmark_site.py --mode patrol --soil fast
+python construction_site/benchmark_site.py --mode patrol --soil interactive
 python construction_site/benchmark_site.py --mode patrol --soil off
 ```
 

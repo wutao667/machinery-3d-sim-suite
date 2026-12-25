@@ -2,12 +2,12 @@
 import argparse
 import time
 
-from genesis_site import SOIL_MODES, GenesisSiteEngine
+from genesis_site import SOIL_MODES, GenesisSiteEngine, site_settings
 
 
 class Benchmark(GenesisSiteEngine):
   def __init__(self, steps, soil, mode):
-    super().__init__(grid_density=7.5, particle_size=0.165, substeps=7, soil=soil)
+    super().__init__(**site_settings(soil))
     self.mode = mode
     self.camera_seconds = 0.0
     self.steps = steps
