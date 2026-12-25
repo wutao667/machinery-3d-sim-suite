@@ -55,6 +55,35 @@ def _update_particles(jit, primitives, poses):
   return True
 
 
+def use_host_camera_poses(camera, version):
+  """Keep the offscreen rasterizer's CPU camera matrices on the host."""
+  if version != "1.7.0":
+    return
+  rasterizer = getattr(camera, "_rasterizer", None)
+  if (rasterizer is None or not rasterizer._offscreen or rasterizer._context.split_envs
+      or "update_camera" in vars(rasterizer)):
+    return
+  original = type(rasterizer).update_camera
+  ref = weakref.ref(rasterizer)
+  camera_type = type(camera)
+
+  def update_camera(camera):
+    renderer = ref()
+    if (type(camera) is not camera_type or camera._is_batched or camera._batch_renderer is not None
+        or camera.model == "fisheye" or renderer._context.camera_frustum_shown):
+      return original(renderer, camera)
+    # Camera.transform calls get_transform(), uploading this NumPy matrix
+    # to the simulation device only to read it straight back for OpenGL.
+    # Apply the world offset in float64 before casting, just as Genesis does.
+    pose = camera._transform.copy()
+    pose[:3, 3] += camera._envs_offset
+    node = renderer._camera_nodes[camera.uid]
+    node.camera.yfov = np.deg2rad(camera.fov)
+    renderer._context.set_node_pose(node, pose.astype(np.float32))
+
+  rasterizer.update_camera = update_camera
+
+
 def optimize_particle_upload(camera, version):
   if version != "1.7.0":
     return

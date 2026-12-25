@@ -36,7 +36,8 @@ import trimesh
 import genesis as gs
 
 import genesis_fleet as gf
-from genesis_compat import build_small_scene, cache_gl_capabilities, optimize_particle_upload, render_compat, solver_compat
+from genesis_compat import (build_small_scene, cache_gl_capabilities, optimize_particle_upload,
+                            render_compat, solver_compat, use_host_camera_poses)
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 UI_HTML_PATH = SITE_DIR / "genesis_web_ui.html"
@@ -182,6 +183,16 @@ def _render_radar_frame(
   buf = io.BytesIO()
   out.save(buf, format="JPEG", quality=82)
   return buf.getvalue()
+
+
+def _vehicle_snapshot(entity):
+  # Single-world base link. Collect all three values before synchronizing
+  # CUDA with the host, preserving the authored link frame of each getter.
+  pos = entity.get_pos().detach().reshape(3)
+  quat = entity.get_quat().detach().reshape(4)
+  vel = entity.get_vel().detach().reshape(3)
+  state = torch.cat((pos, quat, vel)).cpu().numpy().astype(np.float64)
+  return state[:3], state[3:7], math.hypot(state[7], state[8])
 
 
 def _copy_frame(pixels: np.ndarray) -> np.ndarray:
@@ -664,6 +675,7 @@ class GenesisSiteEngine:
     self._main_pose = None
     if not self.show_gui:
       cache_gl_capabilities(self.main_cam, gs.__version__)
+      use_host_camera_poses(self.main_cam, gs.__version__)
       if piles:
         optimize_particle_upload(self.main_cam, gs.__version__)
     self.scene = scene
@@ -929,9 +941,10 @@ class GenesisSiteEngine:
       self._requested_views.difference_update(views)
     for v in views:
       period = self._frame_period[v]
-      # Preserve fractional cadence across steps, without catching up a backlog.
+      # A slow step can cross two deadlines. Allow a fresh frame on the
+      # following step, but never queue missed frames or replay a long gap.
       due = self._next_frame.get(v, now)
-      self._next_frame[v] = (now if now - due >= period else due) + period
+      self._next_frame[v] = now + period if now - due >= 2 * period else max(now, due + period)
     if "main" in views:
       self._render_main(active_m, active_pos)
     if active_m is not None and "cab" in views:
@@ -1108,11 +1121,8 @@ class GenesisSiteEngine:
       self._last_pose = None
       if active_m is not None and active_m["instance_id"] in self.entities:
         ent = self.entities[active_m["instance_id"]]
-        active_pos = ent.get_pos().detach().cpu().numpy().reshape(-1).astype(np.float64)
-        active_quat = ent.get_quat().detach().cpu().numpy().reshape(-1).astype(np.float64)
+        active_pos, active_quat, active_spd = _vehicle_snapshot(ent)
         self._last_pose = (ent, active_pos, active_quat)
-        vel = ent.get_vel().detach().cpu().numpy().reshape(-1)
-        active_spd = float(math.hypot(float(vel[0]), float(vel[1])))
 
       self._update_cameras_and_render(step_idx, active_m, active_pos, active_quat)
 

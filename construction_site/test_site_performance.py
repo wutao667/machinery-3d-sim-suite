@@ -12,10 +12,59 @@ import numpy as np
 import genesis_site as site
 from benchmark_site import Benchmark
 from genesis_compat import (_adapter, _bind_with_context_info, _update_particles,
-                            build_small_scene, render_compat, solver_compat)
+                            build_small_scene, render_compat, solver_compat, use_host_camera_poses)
 
 
 class SitePerformanceTests(unittest.TestCase):
+  def test_vehicle_snapshot_keeps_pose_and_horizontal_speed(self):
+    entity = Mock()
+    entity.get_pos.return_value = site.torch.tensor([[4., -2., 8.]], requires_grad=True)
+    entity.get_quat.return_value = site.torch.tensor([0.5, -0.5, 0.5, -0.5])
+    entity.get_vel.return_value = site.torch.tensor([-3., 4., 12.])
+    pos, quat, speed = site._vehicle_snapshot(entity)
+    self.assertEqual(pos.dtype, np.float64)
+    self.assertEqual(quat.dtype, np.float64)
+    np.testing.assert_array_equal(pos, [4, -2, 8])
+    np.testing.assert_array_equal(quat, [0.5, -0.5, 0.5, -0.5])
+    self.assertEqual(speed, 5)
+
+  def test_host_pose_handles_offsets_fov_and_fallback(self):
+    class Rasterizer:
+      _offscreen = True
+      _context = SimpleNamespace(split_envs=False, camera_frustum_shown=False, set_node_pose=Mock())
+      _camera_nodes = {1: SimpleNamespace(camera=SimpleNamespace())}
+
+      def update_camera(self, camera):
+        self.fallback = camera
+
+    renderer = Rasterizer()
+    transform = np.eye(4)
+    transform[0, 3] = 2**25 + 1
+    camera = SimpleNamespace(uid=1, fov=60, model="pinhole", _is_batched=False, _batch_renderer=None,
+                             _rasterizer=renderer, _transform=transform, _envs_offset=np.array([-2**25, 2, 3]))
+    use_host_camera_poses(camera, "1.7.0")
+    renderer.update_camera(camera)
+    node, pose = renderer._context.set_node_pose.call_args.args
+    self.assertEqual(pose.dtype, np.float32)
+    np.testing.assert_array_equal(pose[:3, 3], [1, 2, 3])
+    self.assertEqual(transform[0, 3], 2**25 + 1)
+    self.assertAlmostEqual(node.camera.yfov, np.pi / 3)
+    camera._is_batched = True
+    renderer.update_camera(camera)
+    self.assertIs(renderer.fallback, camera)
+
+  def test_late_frame_does_not_drop_an_extra_period_or_replay_long_gaps(self):
+    engine = self.engine()
+    engine.main_cam = Mock()
+    engine._render_main = Mock()
+    with patch.object(site.time, "perf_counter") as clock:
+      for now, count in [(1.0, 1), (1.052, 2), (1.072, 3), (1.073, 3),
+                         (2.0, 4), (2.01, 4), (2.026, 5)]:
+        clock.return_value = now
+        engine.get_main_jpg()
+        engine._update_cameras_and_render(0, None, None, None)
+        self.assertEqual(engine._render_main.call_count, count)
+
   def test_particle_upload_matches_genesis_buffers_and_bounds(self):
     from genesis.ext.pyrender.jit_render import JITRenderer
 
