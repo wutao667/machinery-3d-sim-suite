@@ -224,6 +224,23 @@ def _reuse_render_passes(compile_passes, factory):
 
 
 @contextmanager
+def retain_rebuild_cache(version, rebuilding):
+  """Bridge the gap between old and new owners, as Genesis InteractiveScene does."""
+  if version != "1.7.0" or not rebuilding:
+    yield
+    return
+  from genesis.utils import cache
+  restore = cache.is_owned_cache_release_enabled()
+  if restore:
+    cache.disable_owned_cache_release()
+  try:
+    yield
+  finally:
+    if restore:
+      cache.enable_owned_cache_release()
+
+
+@contextmanager
 def render_compat(version):
   """Scope the factory change to the lifetime of the singleton Genesis engine."""
   if version != "1.7.0":

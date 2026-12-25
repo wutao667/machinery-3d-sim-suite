@@ -18,7 +18,18 @@ class ResetBenchmark(GenesisSiteEngine):
     self.args = args
     self.rss = []
     self.delays = []
-    self.reference = None
+    self.references = {}
+    self.rss_by_size = {}
+    if args.alternate:
+      snapshot = self.fleet.get_state()
+      if len(snapshot["machines"]) < 2:
+        raise ValueError("--alternate requires at least two machines")
+      # Keep the active machine fixed and change only the fleet topology.
+      def fleet_state():
+        machines = snapshot["machines"]
+        return dict(snapshot, version=snapshot["version"] + len(self.rss), active_index=0,
+                    machines=machines[:-1] if len(self.rss) % 2 else machines)
+      self.fleet.get_state = fleet_state
     self.requested_at = None
 
   def _scene_ready(self):
@@ -37,7 +48,7 @@ class ResetBenchmark(GenesisSiteEngine):
       # Simulate a version change without changing the persistent fleet.
       self.loaded_fleet_version = -1
     super()._reset_or_rebuild(fleet_version)
-    if (self.scene is previous()) == self.args.rebuild:
+    if (self.scene is previous()) == (self.args.rebuild or self.args.alternate):
       raise RuntimeError("Unexpected scene reuse or fallback to full rebuild")
 
   def _update_cameras_and_render(self, step_idx, *args):
@@ -65,16 +76,22 @@ class ResetBenchmark(GenesisSiteEngine):
     if step_idx != self.args.steps:
       return
     current = {key: digest.digest() for key, digest in self.digests.items()}
-    if self.reference is None:
-      self.reference = current
-    changed = [key for key in current if current[key] != self.reference[key]]
+    size = len(self.fleet_machines)
+    if self.args.alternate and self.rss and size == self.last_size:
+      raise RuntimeError("Fleet size did not change")
+    self.last_size = size
+    reference = self.references.setdefault(size, current)
+    changed = [key for key in current if current[key] != reference[key]]
     if changed:
-      raise RuntimeError(f"Run {len(self.rss)+1} differs from first run in {changed}")
+      raise RuntimeError(f"Run {len(self.rss)+1} differs from first run with {size} machines in {changed}")
     gc.collect()
     self.rss.append(psutil.Process().memory_info().rss / 2**20)
-    print(f"RESET run={len(self.rss)} rss_MiB={self.rss[-1]:.2f}", flush=True)
+    self.rss_by_size.setdefault(size, []).append(self.rss[-1])
+    print(f"RESET run={len(self.rss)} machines={size} rss_MiB={self.rss[-1]:.2f}", flush=True)
     if len(self.rss) == self.args.runs:
-      print(f"RESET median_ms={statistics.median(self.delays):.2f} delta_MiB={self.rss[-1]-self.rss[0]:.2f}")
+      print(f"RESET median_ms={statistics.median(self.delays):.2f}")
+      for count, samples in self.rss_by_size.items():
+        print(f"RESET machines={count} delta_MiB={samples[-1]-samples[0]:.2f}")
       self._stop_event.set()
     else:
       self.requested_at = time.perf_counter()
@@ -87,8 +104,12 @@ if __name__ == "__main__":
   parser.add_argument("--steps", type=int, default=30)
   parser.add_argument("--active-pile", choices=("sand", "both"), default="sand")
   parser.add_argument("--monolithic", action="store_true")
-  parser.add_argument("--rebuild", action="store_true")
+  changes = parser.add_mutually_exclusive_group()
+  changes.add_argument("--rebuild", action="store_true")
+  changes.add_argument("--alternate", action="store_true", help="Alternate full fleet and one fewer machine in memory")
   options = parser.parse_args()
+  if options.alternate and options.runs < 4:
+    parser.error("Use at least four runs to check both fleet sizes twice")
   if options.runs < 2 or options.steps < 1:
     parser.error("Use at least two runs and one step")
   ResetBenchmark(options).run_forever()

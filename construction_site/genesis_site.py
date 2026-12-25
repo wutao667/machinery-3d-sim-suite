@@ -37,7 +37,7 @@ import genesis as gs
 
 import genesis_fleet as gf
 from genesis_compat import (build_small_scene, cache_gl_capabilities, optimize_particle_upload,
-                            render_compat, solver_compat, use_host_camera_poses)
+                            render_compat, retain_rebuild_cache, solver_compat, use_host_camera_poses)
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 UI_HTML_PATH = SITE_DIR / "genesis_web_ui.html"
@@ -536,6 +536,10 @@ class GenesisSiteEngine:
 
   def _build_scene(self) -> None:
     self._begin_scene_change("Building Genesis GPU MPM Scene...")
+    with retain_rebuild_cache(gs.__version__, self.scene is not None):
+      self._replace_scene()
+
+  def _replace_scene(self) -> None:
     fleet = self.fleet.get_state()
     self.loaded_fleet_version = fleet["version"]
     self.fleet_machines = list(fleet["machines"])

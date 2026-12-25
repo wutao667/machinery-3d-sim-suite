@@ -12,10 +12,30 @@ import numpy as np
 import genesis_site as site
 from benchmark_site import Benchmark
 from genesis_compat import (_adapter, _bind_with_context_info, _reuse_render_passes, _update_particles,
-                            build_small_scene, render_compat, solver_compat, use_host_camera_poses)
+                            build_small_scene, render_compat, retain_rebuild_cache, solver_compat, use_host_camera_poses)
 
 
 class SitePerformanceTests(unittest.TestCase):
+  @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
+  def test_rebuild_cache_restores_prior_policy_on_failure(self):
+    from genesis.utils import cache
+    with patch.object(cache, "disable_owned_cache_release") as disable, \
+         patch.object(cache, "enable_owned_cache_release") as enable, \
+         patch.object(cache, "is_owned_cache_release_enabled", return_value=True) as enabled:
+      for version, rebuilding in (("1.7.0", False), ("1.7.1", True)):
+        with retain_rebuild_cache(version, rebuilding):
+          disable.assert_not_called()
+      with self.assertRaises(RuntimeError), retain_rebuild_cache("1.7.0", True):
+        disable.assert_called_once_with()
+        enable.assert_not_called()
+        raise RuntimeError("failed build")
+      enable.assert_called_once_with()
+      enabled.return_value = False
+      with retain_rebuild_cache("1.7.0", True):
+        pass
+      disable.assert_called_once_with()
+      enable.assert_called_once_with()
+
   def test_reset_reuses_scene_and_invalidates_controls_and_camera_state(self):
     engine = self.engine()
     engine.loaded_fleet_version = 2
