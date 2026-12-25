@@ -12,6 +12,7 @@ class Benchmark(GenesisSiteEngine):
     super().__init__(active_pile=active_pile, **site_settings(soil))
     self.mode = mode
     self.camera_seconds = 0.0
+    self.side_frames = {"cab": 0, "radar": 0}
     self.steps = steps
     self.physics_only = physics_only
     self.state_digest = hashlib.sha256() if sample_state else None
@@ -33,6 +34,15 @@ class Benchmark(GenesisSiteEngine):
     super()._build_scene()
     self.started = True
     self.apply_command({"mode": self.mode})
+
+  def _publish(self, view, encode, pixels, kwargs):
+    super()._publish(view, encode, pixels, kwargs)
+    if view in self.side_frames:
+      self.side_frames[view] += 1
+
+  def _side_rates(self, duration):
+    # Only called after flushing the encoder at an interval boundary.
+    return " ".join(f"{view}_fps={count/duration:.2f}" for view, count in self.side_frames.items())
 
   def _update_cameras_and_render(self, step_idx, *args):
     # Simulate all three subscribers, then disconnect them.
@@ -59,13 +69,20 @@ class Benchmark(GenesisSiteEngine):
         rss = f"rss_MiB={self.process.memory_info().rss / 2**20:.1f} " if self.process else ""
         print(f"SOAK elapsed={now-self.start:.1f}s SPS={(n-self.last_step)/span:.2f} "
               f"main_fps={(self.main_frames-self.start_frames)/span:.2f} "
+              f"{self._side_rates(span)} "
               f"mean_sps={n/(now-self.start):.2f} {rss}phase={self.get_telemetry()['phase_text']}", flush=True)
         self.interval_start, self.last_step, self.start_frames = now, n, self.main_frames
+        self.side_frames = dict.fromkeys(self.side_frames, 0)
         if now - self.start >= self.seconds:
           self._stop_event.set()
       return
     if n in (0, self.steps, 2 * self.steps):
       self._flush_images()
+      if n == self.steps and not self.physics_only:
+        # All simulated readers disconnect together. Drop requests waiting
+        # for their next deadline so they cannot leak into the idle interval.
+        with self._frame_lock:
+          self._requested_views.clear()
       now = time.perf_counter()
       if n:
         duration = now - self.start
@@ -73,10 +90,12 @@ class Benchmark(GenesisSiteEngine):
         print(f"BENCH soil={self.soil} pile={self.active_pile} mode={self.mode} cameras={cameras} steps={self.steps} "
               f"SPS={self.steps / duration:.2f} RTF={self.steps / (60 * duration):.3f} "
               f"main_fps={(self.main_frames-self.start_frames)/duration:.2f} "
+              f"{self._side_rates(duration)} "
               f"camera_ms={1000 * self.camera_seconds / self.steps:.2f}", flush=True)
       self.start = now
       self.interval_start, self.last_step = now, 0
       self.start_frames = self.main_frames
+      self.side_frames = dict.fromkeys(self.side_frames, 0)
       self.camera_seconds = 0.0
       if n == (self.steps if self.physics_only else 2 * self.steps):
         self._stop_event.set()

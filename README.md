@@ -132,6 +132,19 @@ python construction_site/benchmark_site.py --soil interactive --active-pile sand
 | 关闭 | 9.43 ms | 36.69 Hz | 32.30 FPS |
 | 开启 | 7.11 ms | 40.68 Hz | 34.03 FPS |
 
+#### 相机帧复制和调度（2026-12-26）
+
+保留上面的离屏优化。对每像素跨 4 字节的 RGB 视图按通道复制，编码线程仍使用独立副本。调度改用 `time.perf_counter()`，避免本机 Windows 的 `time.monotonic()` 以 15.625 ms 为单位判断 25 ms 的主画面周期。
+
+沿用上面的工况和四段交叉测试方法，每段开始时清空相机截止时间，避免跨时钟比较。以下为独立一轮测试，帧率统计到编码完成，不含网络传输和浏览器显示。
+
+| 帧复制和调度 | 相机主线程耗时/步 | 物理步频 | 主画面 FPS | 驾驶室 FPS | 雷达 FPS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 改动前 | 7.24 ms | 39.63 Hz | 33.88 | 10.00 | 8.02 |
+| 改动后 | 6.32 ms | 41.49 Hz | 35.46 | 10.02 | 8.02 |
+
+运行 `python construction_site/benchmark_site.py --soil interactive --active-pile sand --steps 450 --sample-state` 可检查当前版本的三路生成帧率和停止请求后的物理步频。固定步数测试在第 20 步预热结束后开始计时。
+
 交互模式的子步为 3.33 ms，高于本机 Genesis 给出的建议值 3.08 ms。对稳定性敏感的测试可用 `--substeps 6` 缩短子步，性能需另测。
 
 ### 4. 连接远程工地服务器（可选）

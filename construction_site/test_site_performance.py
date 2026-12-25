@@ -9,10 +9,34 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 import genesis_site as site
+from benchmark_site import Benchmark
 from genesis_compat import _adapter, _bind_with_context_info, render_compat, solver_compat
 
 
 class SitePerformanceTests(unittest.TestCase):
+  def test_benchmark_disconnect_discards_pending_views_and_resets_counts(self):
+    with patch.object(site.gf, "FleetManager"):
+      bench = Benchmark(1, "interactive", "scoop_sand")
+    with patch.object(site.GenesisSiteEngine, "_update_cameras_and_render"), patch("builtins.print"):
+      bench._update_cameras_and_render(20)
+      self.assertIn("cab", bench._requested_views)
+      bench._publish("cab", lambda pixels: b"jpeg", None, {})
+      self.assertEqual(bench._side_rates(0.5), "cab_fps=2.00 radar_fps=0.00")
+      bench._update_cameras_and_render(21)
+      self.assertFalse(bench._requested_views)
+      self.assertEqual(bench.side_frames, {"cab": 0, "radar": 0})
+
+  def test_frame_copy_preserves_pixels_and_owns_storage(self):
+    rgba = np.arange(5 * 7 * 4, dtype=np.uint8).reshape(5, 7, 4)
+    for pixels in (rgba[::-1, :, :3], rgba[:, 1:5, :3], rgba[:, :, :3].copy(),
+                   np.arange(35, dtype=np.float32).reshape(5, 7)):
+      with self.subTest(strides=pixels.strides):
+        frame = site._copy_frame(pixels)
+        self.assertTrue(frame.flags.c_contiguous)
+        self.assertFalse(np.shares_memory(frame, pixels))
+        self.assertEqual(frame.dtype, pixels.dtype)
+        np.testing.assert_array_equal(frame, pixels)
+
   def test_gl_info_preserves_binding_and_handles_failure(self):
     context = Mock()
     context.get_info.return_value = SimpleNamespace(_have_info=True, _have_context=True, vendor="local")
@@ -147,7 +171,7 @@ class SitePerformanceTests(unittest.TestCase):
     engine.main_cam = Mock()
     engine._render_main = Mock()
     tick = lambda: engine._update_cameras_and_render(0, None, None, None)
-    with patch.object(site.time, "monotonic", return_value=1.0) as clock:
+    with patch.object(site.time, "perf_counter", return_value=1.0) as clock:
       tick()
       engine._render_main.assert_not_called()
       engine.get_main_jpg()
@@ -155,16 +179,21 @@ class SitePerformanceTests(unittest.TestCase):
       tick()
       engine._render_main.assert_called_once()
       engine.get_main_jpg()
+      clock.return_value = 1.024
       tick()
       engine._render_main.assert_called_once()
+      clock.return_value = 1.025
+      tick()
+      self.assertEqual(engine._render_main.call_count, 2)
+      engine.get_main_jpg()
       clock.return_value = 2.0
       busy = Future()
       engine._encoding["main"] = busy
       tick()
-      engine._render_main.assert_called_once()
+      self.assertEqual(engine._render_main.call_count, 2)
       busy.set_result(None)
       tick()
-      self.assertEqual(engine._render_main.call_count, 2)
+      self.assertEqual(engine._render_main.call_count, 3)
       self.assertFalse(engine._requested_views)
 
   def test_worker_owns_image_and_forwards_radar_view(self):

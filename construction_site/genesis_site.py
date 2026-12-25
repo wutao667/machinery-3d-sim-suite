@@ -184,6 +184,18 @@ def _render_radar_frame(
   return buf.getvalue()
 
 
+def _copy_frame(pixels: np.ndarray) -> np.ndarray:
+  # Genesis exposes vertically flipped RGBA buffers as RGB views. Copying
+  # each channel avoids NumPy's per-pixel three-byte block copies.
+  if (pixels.ndim == 3 and pixels.shape[2] == 3 and pixels.dtype == np.uint8
+      and pixels.strides[1:] == (4, 1)):
+    frame = np.empty(pixels.shape, dtype=pixels.dtype)
+    for c in range(3):
+      frame[..., c] = pixels[..., c]
+    return frame
+  return pixels.copy()
+
+
 def _encode_jpeg(rgb: np.ndarray, overlay_text: str = "", quality: int = 80) -> bytes:
   im = Image.fromarray(np.ascontiguousarray(rgb))
   if overlay_text:
@@ -864,7 +876,7 @@ class GenesisSiteEngine:
 
   def _queue_image(self, channel, encode, pixels, **kwargs):
     # Renderer buffers may be reused. Workers only receive owned CPU data.
-    self._encoding[channel] = self._encoder.submit(self._publish, channel, encode, pixels.copy(), kwargs)
+    self._encoding[channel] = self._encoder.submit(self._publish, channel, encode, _copy_frame(pixels), kwargs)
 
   def _render_main(self, active_m, active_pos):
     with self._state_lock:
@@ -895,7 +907,8 @@ class GenesisSiteEngine:
       if job.done():
         job.result()
         del self._encoding[view]
-    now = time.monotonic()
+    # On Windows GetTickCount64 can quantize a 25 ms frame period to 15.6 ms ticks.
+    now = time.perf_counter()
     with self._frame_lock:
       views = {v for v in self._requested_views if v not in self._encoding
                and now >= self._next_frame.get(v, 0)}
