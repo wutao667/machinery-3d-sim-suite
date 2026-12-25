@@ -36,7 +36,7 @@ import trimesh
 import genesis as gs
 
 import genesis_fleet as gf
-from genesis_compat import build_small_scene, cache_gl_capabilities, render_compat, solver_compat
+from genesis_compat import build_small_scene, cache_gl_capabilities, optimize_particle_upload, render_compat, solver_compat
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 UI_HTML_PATH = SITE_DIR / "genesis_web_ui.html"
@@ -664,6 +664,8 @@ class GenesisSiteEngine:
     self._main_pose = None
     if not self.show_gui:
       cache_gl_capabilities(self.main_cam, gs.__version__)
+      if piles:
+        optimize_particle_upload(self.main_cam, gs.__version__)
     self.scene = scene
     self.mpm_particles = sum(int(p.n_particles) for p in piles)
     self.sim_time = 0.0

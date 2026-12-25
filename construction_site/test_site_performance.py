@@ -11,10 +11,44 @@ import numpy as np
 
 import genesis_site as site
 from benchmark_site import Benchmark
-from genesis_compat import _adapter, _bind_with_context_info, build_small_scene, render_compat, solver_compat
+from genesis_compat import (_adapter, _bind_with_context_info, _update_particles,
+                            build_small_scene, render_compat, solver_compat)
 
 
 class SitePerformanceTests(unittest.TestCase):
+  def test_particle_upload_matches_genesis_buffers_and_bounds(self):
+    from genesis.ext.pyrender.jit_render import JITRenderer
+
+    def renderer():
+      return SimpleNamespace(
+          _primitive_index={"sand": 1}, n_instances=np.array([2, 512, 1]),
+          instances_start=np.array([0, 2, 514, 515]), instances_pose=np.zeros((515, 4, 4), np.float32),
+          is_instance_placed=np.zeros(3, bool), is_pose_changed=np.zeros(3, bool),
+          instance_bounds=np.zeros((3, 2, 3), np.float32), _scene=Mock(),
+          bounds_geom=np.tile(np.array([[-0.3, -0.7, -0.2], [0.12, 0.43, 0.4]], np.float32), (3, 1, 1)))
+
+    poses = np.tile(np.eye(4, dtype=np.float32), (1, 512, 1, 1))
+    poses[0, :, :3, 3] = np.random.default_rng(42).normal(size=(512, 3))
+    actual, expected = renderer(), renderer()
+    JITRenderer.update_poses(expected, ("sand",), poses)
+    self.assertTrue(_update_particles(actual, ("sand",), poses))
+    for field in ("instances_pose", "instance_bounds", "is_pose_changed"):
+      np.testing.assert_array_equal(getattr(actual, field), getattr(expected, field))
+    actual._scene.bump_revision.assert_called_once_with()
+
+    untouched = renderer()
+    self.assertFalse(_update_particles(untouched, ("missing",), poses))
+    untouched.is_instance_placed[1] = True
+    self.assertFalse(_update_particles(untouched, ("sand",), poses))
+    untouched.is_instance_placed[1] = False
+    poses[0, -1, 0, 0] = 0.5
+    self.assertFalse(_update_particles(untouched, ("sand",), poses))
+    poses[0, -1, 0, 0] = 1
+    poses[0, -1, 0, 3] = np.nan
+    self.assertFalse(_update_particles(untouched, ("sand",), poses))
+    untouched._scene.bump_revision.assert_not_called()
+    self.assertFalse(untouched.instances_pose.any())
+
   def test_destroy_scene_releases_renderer_once_before_dropping_references(self):
     engine = self.engine()
     scene = engine.scene = Mock()

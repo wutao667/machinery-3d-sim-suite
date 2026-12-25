@@ -7,6 +7,71 @@ from importlib.metadata import version as dist_version
 import sys
 import weakref
 
+import numpy as np
+from numba import njit
+
+
+@njit
+def _translation_limits(poses):
+  """Return limits only for finite translations with an identity linear part."""
+  limits = np.empty((2, 3), np.float32)
+  for axis in range(3):
+    limits[0, axis] = limits[1, axis] = poses[0, axis, 3]
+  for i in range(len(poses)):
+    for axis in range(3):
+      for j in range(3):
+        if poses[i, axis, j] != (axis == j):
+          return None
+      x = poses[i, axis, 3]
+      if not np.isfinite(x):
+        return None
+      limits[0, axis] = min(limits[0, axis], x)
+      limits[1, axis] = max(limits[1, axis], x)
+  return limits
+
+
+def _update_particles(jit, primitives, poses):
+  # Genesis 1.7.0 update_poses uses advanced indexing and transforms a
+  # bounding box per instance. A particle cloud occupies one contiguous run.
+  if (len(primitives) != 1 or poses.ndim != 4 or poses.shape[0] != 1
+      or poses.shape[1] < 256 or poses.shape[2:] != (4, 4) or poses.dtype != np.float32):
+    return False
+  idx = jit._primitive_index.get(primitives[0])
+  if idx is None or jit.is_instance_placed[idx] or jit.n_instances[idx] != poses.shape[1]:
+    return False
+  limits = _translation_limits(poses[0])
+  if limits is None:
+    return False
+  # Match transform_box's float32 operation order even for asymmetric boxes.
+  lo, hi = jit.bounds_geom[idx]
+  centre = (lo + hi) * 0.5
+  half = (hi - lo) * 0.5
+  jit.instance_bounds[idx, 0] = (centre + limits[0]) - half
+  jit.instance_bounds[idx, 1] = (centre + limits[1]) + half
+  start, end = jit.instances_start[idx:idx + 2]
+  jit.instances_pose[start:end] = poses[0].swapaxes(-1, -2)
+  jit.is_pose_changed[idx] = True
+  jit._scene.bump_revision()
+  return True
+
+
+def optimize_particle_upload(camera, version):
+  if version != "1.7.0":
+    return
+  context = getattr(getattr(camera, "_rasterizer", None), "_context", None)
+  jit = getattr(context, "jit", None)
+  if jit is None or "update_poses" in vars(jit):
+    return
+  ref = weakref.ref(jit)
+  original = type(jit).update_poses
+
+  def update_poses(primitives, poses):
+    renderer = ref()
+    if not _update_particles(renderer, primitives, poses):
+      return original(renderer, primitives, poses)
+
+  jit.update_poses = update_poses
+
 
 def build_small_scene(scene, version) -> bool:
   """Select Genesis's monolithic Newton iteration for a small, single world."""
