@@ -36,6 +36,7 @@ import trimesh
 import genesis as gs
 
 import genesis_fleet as gf
+from genesis_compat import render_compat, solver_compat
 
 SITE_DIR = pathlib.Path(__file__).resolve().parent
 UI_HTML_PATH = SITE_DIR / "genesis_web_ui.html"
@@ -933,6 +934,11 @@ class GenesisSiteEngine:
     print(f"[GenesisSite] Initializing Genesis on {backend} (PyTorch {torch.__version__})", flush=True)
     gs.init(backend=backend)
 
+    capability = torch.cuda.get_device_capability() if backend == gs.cuda else None
+    with render_compat(gs.__version__), solver_compat(gs.__version__, capability):
+      self._simulate()
+
+  def _simulate(self) -> None:
     self._build_scene()
     dt = 1.0 / 60.0
     step_idx = 0

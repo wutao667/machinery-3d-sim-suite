@@ -1,4 +1,6 @@
 """CPU-only checks for the site scheduler and single-pile controls."""
+import ctypes
+import sys
 import unittest
 from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import Mock, patch
@@ -6,9 +8,59 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 import genesis_site as site
+from genesis_compat import _adapter, render_compat, solver_compat
+
 
 
 class SitePerformanceTests(unittest.TestCase):
+  @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
+  def test_solver_flags_restored(self):
+    from genesis.engine.solvers.rigid.constraint import solver_breakdown as solver
+    kernel = solver._kernel_solve_graph._primal
+    before = kernel.use_graph
+    with patch("genesis_compat.sys.platform", "win32"), patch("genesis_compat.dist_version", return_value="1.6.0"):
+      with solver_compat("1.7.0", None):
+        self.assertEqual(kernel.use_graph, before)
+      with self.assertRaises(RuntimeError), solver_compat("1.7.0", (8, 9)):
+        self.assertFalse(kernel.use_graph)
+        raise RuntimeError("test solver failure")
+      self.assertEqual(kernel.use_graph, before)
+
+  def test_gl_arguments_release_references_and_use_current_context(self):
+    import numba
+
+    callback = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)
+
+    class Wrapper:
+      def __init__(self):
+        self.gl_funcs = {"draw": callback(lambda x: x + 1)}
+
+    first = _adapter(Wrapper)()
+    second = _adapter(Wrapper)()
+    self.assertIs(type(first.wrapper_instance), type(second.wrapper_instance))
+    self.assertIsNot(first.wrapper_instance.draw, second.wrapper_instance.draw)
+
+    @numba.njit(numba.int32(first.wrapper_type))
+    def call(table):
+      return table.draw(5)
+
+    self.assertEqual(call(first.wrapper_instance), 6)
+    refs = sys.getrefcount(first.wrapper_instance.draw)
+    for _ in range(1000):
+      self.assertEqual(call(first.wrapper_instance), 6)
+    self.assertEqual(sys.getrefcount(first.wrapper_instance.draw), refs)
+
+  @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
+  def test_gl_factory_restored_after_failure(self):
+    from genesis.ext.pyrender import jit_render
+    original = jit_render.GLWrapper
+    with render_compat("1.7.1"):
+      self.assertIs(jit_render.GLWrapper, original)
+    with self.assertRaises(RuntimeError), render_compat("1.7.0"):
+      self.assertIsNot(jit_render.GLWrapper, original)
+      raise RuntimeError("test renderer failure")
+    self.assertIs(jit_render.GLWrapper, original)
+
   def engine(self, **options):
     with patch.object(site.gf, "FleetManager"):
       return site.GenesisSiteEngine(**options)

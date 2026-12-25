@@ -100,7 +100,16 @@ RTX 4060，Genesis 1.7.0，双装载机，WA380 自动铲沙，交互模式。�
 | 异步处理和分路调度，双动态堆 | 25.89 | 9.84 | 7.95 | 26.86 |
 | 异步处理和分路调度，沙堆动态、碎石固定 | 28.26 | 9.83 | 7.91 | 30.04 |
 
-单动态沙堆的 [30 分钟持续测试数据](construction_site/benchmarks/interactive_sand_4060.csv) 记录了无 HTTP 的服务端指标。三路持续请求，平均物理步频 31.45 Hz，主画面平均 28.84 FPS。首末分钟常驻内存分别为 1553.9、1745.0 MiB，仍需排查长时间渲染时的增长。用 Genesis 环境执行 `python construction_site/test_site_performance.py` 可检查料堆指令、调度与图像缓存。
+单动态沙堆持续测试使用上面的 `--seconds 1800` 命令。三路持续请求，统计服务端指标，不含 HTTP。每个版本测一次，帧率变化也可能受本机负载影响。
+
+| 30 分钟记录 | 平均物理步频 | 主画面平均 FPS | 首分钟 RSS | 末分钟 RSS |
+| --- | ---: | ---: | ---: | ---: |
+| [8bc34a4 基线](construction_site/benchmarks/interactive_sand_4060.csv) | 31.45 Hz | 28.84 | 1553.9 MiB | 1745.0 MiB |
+| [内存修复后](construction_site/benchmarks/interactive_sand_4060_memory_fix.csv) | 32.59 Hz | 29.75 | 1581.7 MiB | 1581.0 MiB |
+
+项目内的 `genesis_compat.py` 仅在仿真运行期间调整进程内的依赖行为，退出时还原。Genesis 1.7.0 使用 Numba 命名元组传递 OpenGL 函数，避免每次渲染增加地址表引用。在 Windows、Genesis 1.7.0、Quadrants 1.6.0、CUDA 算力 8.9 的组合下，另关闭刚体约束求解循环的计算图重放，保留动力学、碰撞检测和积分的计算图。其他版本或设备需要独立验证。升级依赖后请重新跑持续测试，核对内存和帧率。
+
+用 Genesis 环境执行 `python construction_site/test_site_performance.py` 可检查料堆指令、调度、图像缓存、函数引用与兼容设置还原。
 
 ### 4. 连接远程工地服务器（可选）
 工地部署到云服务器后，可直接通过 URL 参数让 GitHub Pages 展厅联动远程工地：
