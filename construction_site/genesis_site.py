@@ -48,6 +48,7 @@ BIND_HOST = os.environ.get("SITE_HOST", "127.0.0.1")
 SAND_PILE_XY = (9.5, 3.8)
 GRAVEL_PILE_XY = (9.5, -3.8)
 DUMP_BAY_XY = (-14.5, 0.0)
+SOIL_MODES = ("full", "fast", "off")
 WHEEL_RADIUS_LOADER = 0.81
 ROLLER_RADIUS_DOZER = 0.36
 
@@ -214,7 +215,11 @@ class GenesisSiteEngine:
       grid_density: float = 12.0,
       particle_size: float = 0.075,
       substeps: int = 12,
+      soil: str = "full",
   ) -> None:
+    if soil not in SOIL_MODES:
+      raise ValueError(f"Unsupported soil mode: {soil}")
+    self.soil = soil
     self.show_gui = show_gui
     self.grid_density = grid_density
     self.particle_size = particle_size
@@ -262,7 +267,8 @@ class GenesisSiteEngine:
     # Live telemetry dict
     self._telemetry_lock = threading.Lock()
     self._telemetry: dict = {
-        "engine": "Genesis GPU MPM",
+        "engine": "Genesis Rigid" if self.soil == "off" else "Genesis GPU MPM",
+        "soil": self.soil,
         "sim_time": 0.0,
         "fps": 0.0,
         "paused": False,
@@ -332,6 +338,8 @@ class GenesisSiteEngine:
       self.reset_requested = True
 
   def apply_command(self, cmd: dict) -> None:
+    if self.soil == "off" and cmd.get("mode") in ("scoop_sand", "scoop_gravel"):
+      raise ValueError("Automatic scooping requires --soil full or --soil fast")
     with self._state_lock:
       if "paused" in cmd:
         self.paused = bool(cmd["paused"])
@@ -441,8 +449,6 @@ class GenesisSiteEngine:
       if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    sand_obj, gravel_obj = _ensure_stockpile_meshes()
-
     scene = gs.Scene(
         sim_options=gs.options.SimOptions(
             dt=1.0 / 60.0,
@@ -454,7 +460,7 @@ class GenesisSiteEngine:
             upper_bound=(14.5, 8.0, 4.8),
             grid_density=self.grid_density,
             particle_size=self.particle_size,
-            enable_CPIC=True,
+            enable_CPIC=self.soil == "full",
         ),
         viewer_options=gs.options.ViewerOptions(
             res=(1280, 720),
@@ -482,10 +488,12 @@ class GenesisSiteEngine:
         surface=gs.surfaces.Rough(color=(0.50, 0.48, 0.44)),
     )
 
-    # Perimeter safety cones (work zone)
+    # These fixed obstacles are outside the MPM bounds (|y| <= 8, x >= -4).
+    # Keep their vehicle collisions, but skip per-particle coupling checks.
     for xm in (-16.0, -8.0, 0.0, 8.0, 14.0):
       for ym in (-11.0, 11.0):
         scene.add_entity(
+            material=gs.materials.Rigid(needs_coup=False),
             morph=gs.morphs.Cylinder(
                 radius=0.22,
                 height=1.1,
@@ -498,18 +506,22 @@ class GenesisSiteEngine:
     # Rear concrete 3-sided dump bay at DUMP_BAY_XY
     dx, dy = DUMP_BAY_XY
     scene.add_entity(
+        material=gs.materials.Rigid(needs_coup=False),
         morph=gs.morphs.Box(size=(0.8, 8.6, 2.8), pos=(dx - 2.6, dy, 1.4), fixed=True),
         surface=gs.surfaces.Rough(color=(0.44, 0.46, 0.50)),
     )
     for sy in (4.1, -4.1):
       scene.add_entity(
+          material=gs.materials.Rigid(needs_coup=False),
           morph=gs.morphs.Box(size=(5.0, 0.65, 2.2), pos=(dx, dy + sy, 1.1), fixed=True),
           surface=gs.surfaces.Rough(color=(0.48, 0.50, 0.54)),
       )
 
-    # Real GPU MPM Cohesive Soil/Clay & Gravel Stockpiles (ElastoPlastic Von Mises)
-    # Low-elasticity cohesive model ("clay/cake" chunking): stands tall as a solid mound,
-    # shears off in cohesive clumps into hollow buckets, and runs at high FPS with substeps=5.
+    piles = self._add_stockpiles(scene) if self.soil != "off" else ()
+    self._finish_scene(scene, piles)
+
+  def _add_stockpiles(self, scene):
+    sand_obj, gravel_obj = _ensure_stockpile_meshes()
     sand = scene.add_entity(
         material=gs.materials.MPM.ElastoPlastic(
             E=4.5e5,
@@ -543,6 +555,9 @@ class GenesisSiteEngine:
         surface=gs.surfaces.Rough(color=(0.38, 0.40, 0.44), vis_mode="particle"),
     )
 
+    return sand, gravel
+
+  def _finish_scene(self, scene, piles):
     # Dynamically load every deployed machine in the fleet directly from assets/*/model.xml
     self.entities = {}
     self.asset_metas = {}
@@ -602,7 +617,7 @@ class GenesisSiteEngine:
     scene.options.profiling.show_FPS = False
     scene.build()
     self.scene = scene
-    self.mpm_particles = int(sand.n_particles + gravel.n_particles)
+    self.mpm_particles = sum(int(p.n_particles) for p in piles)
     self.sim_time = 0.0
 
     # Resolve actuator DOF indices and configure PD gains for every deployed machine
@@ -1013,7 +1028,8 @@ class GenesisSiteEngine:
       act_st = self._get_ctrl_state(active_m) if active_m else gf.MachineControlState()
       with self._telemetry_lock:
         self._telemetry = {
-            "engine": "Genesis GPU MPM",
+            "engine": "Genesis Rigid" if self.soil == "off" else "Genesis GPU MPM",
+            "soil": self.soil,
             "sim_time": round(self.sim_time, 2),
             "fps": round(sps, 1),  # Legacy loop-rate field
             "physics_sps": round(sps, 2),
@@ -1224,6 +1240,8 @@ def _start_http_servers(engine: GenesisSiteEngine) -> tuple[socketserver.Threadi
 def main() -> None:
   parser = argparse.ArgumentParser(description="Genesis GPU MPM Multi-Machine Construction Site")
   parser.add_argument("--gui", action="store_true", help="Also open native Genesis 3D GUI window")
+  parser.add_argument("--soil", choices=SOIL_MODES, default="full",
+                      help="full: CPIC; fast: MPM without thin-wall CPIC; off: driving only, no piles")
   parser.add_argument("--grid-density", type=float, default=7.5, help="MPM grid density (cells/m)")
   parser.add_argument("--particle-size", type=float, default=0.165, help="MPM particle diameter (m)")
   parser.add_argument("--substeps", type=int, default=7, help="Physics substeps per 60Hz frame")
@@ -1231,6 +1249,7 @@ def main() -> None:
 
   engine = GenesisSiteEngine(
       show_gui=args.gui,
+      soil=args.soil,
       grid_density=args.grid_density,
       particle_size=args.particle_size,
       substeps=args.substeps,

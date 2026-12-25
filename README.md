@@ -59,7 +59,23 @@ python construction_site/genesis_site.py
 python construction_site/benchmark_site.py --steps 180
 ```
 
-基准读取当前车队，在内存中对选中车辆启用自动铲沙，请选用装载机。预热 20 步后，连续测量三路画面开启和无订阅两个阶段，各 180 步。输出的 camera_ms 为每物理步平均相机处理耗时，含图像编码。两个阶段处于不同作业时刻，建议重复测量并避免其他进程占用 GPU。
+工地服务和基准脚本都接受 `--soil`，启动时选择，切换模式需要重启进程。
+
+| 参数 | 用途 | 物理差异 |
+| --- | --- | --- |
+| `--soil full`（默认） | 铲装、卸料和物料接触测试 | 双料堆，开启 CPIC 薄壁接触 |
+| `--soil fast` | 快速联调 | 保留双料堆和刚体耦合，关闭 CPIC，薄壁铲斗可能漏料，不适合评估装载量 |
+| `--soil off` | 纯驾驶和巡检 | 移除两座料堆和 MPM 求解，禁用自动铲装 |
+
+默认工地中，路锥和卸料区墙体位于 MPM 计算域外，仅参与刚体碰撞。若修改其位置或扩大 MPM 计算域，请重新检查 `needs_coup` 设置。
+
+基准读取当前车队，在内存中对选中车辆启用自动铲沙（请选用装载机），关闭土壤时默认巡检。预热 20 步后，连续测量三路画面开启和无订阅两个阶段，各 180 步。输出的 camera_ms 为每物理步平均相机处理耗时，含图像编码。两个阶段处于不同作业时刻，建议重复测量并避免其他进程占用 GPU。要比较相同驾驶任务下的开销，可统一用巡检模式：
+
+```bash
+python construction_site/benchmark_site.py --mode patrol --soil full
+python construction_site/benchmark_site.py --mode patrol --soil fast
+python construction_site/benchmark_site.py --mode patrol --soil off
+```
 
 ### 4. 连接远程工地服务器（可选）
 工地部署到云服务器后，可直接通过 URL 参数让 GitHub Pages 展厅联动远程工地：

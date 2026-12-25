@@ -184,7 +184,7 @@
   <div id="ctrl-panel">
     <div class="panel-title">
       <span>工地车队控制</span>
-      <span class="badge-genesis">Genesis MPM</span>
+      <span class="badge-genesis" id="solver-name">Genesis</span>
     </div>
     <div class="stat-grid">
       <div style="grid-column: span 2;"><div class="stat-label">主画面 / 物理步频 / 实时率</div><div class="stat-val" id="st-fps">--</div></div>
@@ -443,7 +443,7 @@
         ["manual", "Manual Control (手动驾驶)"],
         ["patrol", "Auto: Site Patrol (自动巡检)"],
       ];
-      if (isLoader) {
+      if (isLoader && t.soil !== "off") {
         modes.push(["scoop_sand", "Auto: Scoop Sand (自动铲沙)"]);
         modes.push(["scoop_gravel", "Auto: Scoop Gravel (自动铲碎石)"]);
       }
@@ -495,7 +495,10 @@
         document.getElementById("st-fps").textContent = t.physics_sps == null
           ? t.fps + " FPS"
           : `${t.main_fps} FPS / ${t.physics_sps} Hz / ${t.rtf}×`;
-        document.getElementById("st-ptc").textContent = (t.mpm_particles || 0).toLocaleString();
+        document.getElementById("solver-name").textContent = t.soil === "off" ? "Genesis Rigid" : "Genesis MPM";
+        const soilLabel = {full: "完整", fast: "快速 · 无 CPIC", off: "关闭 · 仅驾驶"}[t.soil];
+        document.getElementById("st-ptc").textContent = t.soil === "off" ? soilLabel
+          : (t.mpm_particles || 0).toLocaleString() + (soilLabel ? " · " + soilLabel : "");
         document.getElementById("st-time").textContent = (t.sim_time || 0).toFixed(2) + " s";
         document.getElementById("st-spd").textContent = `${t.speed_mps} m/s · ${t.yaw_deg}°`;
         document.getElementById("st-pose").textContent = `${t.phase_text} | (${t.pos_x}, ${t.pos_y}, ${t.pos_z})`;
