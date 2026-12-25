@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 import http.server
 import io
 import json
@@ -230,10 +231,19 @@ def _placeholder_jpeg(w: int, h: int, text: str) -> bytes:
   return buf.getvalue()
 
 
+@lru_cache(maxsize=2)
+def _stockpile_obj(radius, height):
+  mesh = trimesh.creation.cone(radius=radius, height=height, sections=36)
+  return mesh.export(file_type="obj").encode("utf-8")
+
+
 def _ensure_stockpile_meshes() -> tuple[pathlib.Path, pathlib.Path]:
   gf.GENESIS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-  trimesh.creation.cone(radius=3.50, height=3.60, sections=36).export(SAND_MOUND_OBJ)
-  trimesh.creation.cone(radius=2.95, height=2.90, sections=36).export(GRAVEL_MOUND_OBJ)
+  # Keep timestamps stable so repeated imports can reuse the same mesh.
+  for path, radius, height in ((SAND_MOUND_OBJ, 3.50, 3.60), (GRAVEL_MOUND_OBJ, 2.95, 2.90)):
+    data = _stockpile_obj(radius, height)
+    if not path.is_file() or path.read_bytes() != data:
+      path.write_bytes(data)
   return SAND_MOUND_OBJ, GRAVEL_MOUND_OBJ
 
 

@@ -85,9 +85,14 @@ class ResetBenchmark(GenesisSiteEngine):
     if changed:
       raise RuntimeError(f"Run {len(self.rss)+1} differs from first run with {size} machines in {changed}")
     gc.collect()
-    self.rss.append(psutil.Process().memory_info().rss / 2**20)
+    process = psutil.Process()
+    memory = process.memory_info()
+    self.rss.append(memory.rss / 2**20)
     self.rss_by_size.setdefault(size, []).append(self.rss[-1])
-    print(f"RESET run={len(self.rss)} machines={size} rss_MiB={self.rss[-1]:.2f}", flush=True)
+    extra = f" handles={process.num_handles()}" if hasattr(process, "num_handles") else ""
+    if hasattr(memory, "private"):
+      extra += f" private_MiB={memory.private / 2**20:.2f}"
+    print(f"RESET run={len(self.rss)} machines={size} rss_MiB={self.rss[-1]:.2f}{extra}", flush=True)
     if len(self.rss) == self.args.runs:
       print(f"RESET median_ms={statistics.median(self.delays):.2f}")
       for count, samples in self.rss_by_size.items():

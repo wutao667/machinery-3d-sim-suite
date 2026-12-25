@@ -1,6 +1,8 @@
 """CPU-only checks for the site scheduler and single-pile controls."""
 import ctypes
+import pathlib
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -11,11 +13,44 @@ import numpy as np
 
 import genesis_site as site
 from benchmark_site import Benchmark
-from genesis_compat import (_adapter, _bind_with_context_info, _reuse_render_passes, _update_particles,
+from genesis_compat import (_adapter, _bind_with_context_info, _reuse_fill_vectors, _reuse_render_passes, _update_particles,
                             build_small_scene, render_compat, retain_rebuild_cache, solver_compat, use_host_camera_poses)
 
 
 class SitePerformanceTests(unittest.TestCase):
+  def test_stockpile_files_are_only_written_when_changed(self):
+    with tempfile.TemporaryDirectory() as root:
+      folder = pathlib.Path(root)
+      sand, gravel = folder / "sand.obj", folder / "gravel.obj"
+      with patch.object(site.gf, "GENESIS_CACHE_DIR", folder), \
+           patch.object(site, "SAND_MOUND_OBJ", sand), patch.object(site, "GRAVEL_MOUND_OBJ", gravel):
+        site._ensure_stockpile_meshes()
+        expected = sand.read_bytes()
+        self.assertNotEqual(expected, gravel.read_bytes())
+        with patch.object(pathlib.Path, "write_bytes") as write:
+          site._ensure_stockpile_meshes()
+          write.assert_not_called()
+        sand.write_bytes(b"partial")
+        site._ensure_stockpile_meshes()
+        self.assertEqual(sand.read_bytes(), expected)
+
+  def test_fill_templates_reuse_values_and_restore_dispatch(self):
+    from quadrants import _kernels
+    from quadrants.lang.matrix import Vector
+    with patch.object(_kernels, "fill_ndarray_matrix", side_effect=lambda a, v: v) as original:
+      with self.assertRaises(RuntimeError), _reuse_fill_vectors():
+        def fill(data):
+          return _kernels.fill_ndarray_matrix(None, Vector(data))
+        values = np.array([1, 2, 3], dtype=np.float32)
+        first = fill(values)
+        self.assertIs(first, fill(values.copy()))
+        self.assertIsNot(first, fill(values.astype(np.int32)))
+        self.assertIsNot(first, fill(values + 1))
+        other = Vector(values[:2])
+        self.assertIs(_kernels.fill_ndarray_matrix(None, other), other)
+        raise RuntimeError("build error")
+      self.assertIs(_kernels.fill_ndarray_matrix, original)
+
   @unittest.skipUnless(site.gs.__version__ == "1.7.0", "Genesis 1.7.0 only")
   def test_rebuild_cache_restores_prior_policy_on_failure(self):
     from genesis.utils import cache

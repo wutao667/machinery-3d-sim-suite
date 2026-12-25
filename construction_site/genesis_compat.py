@@ -264,6 +264,35 @@ def render_compat(version):
 
 
 @contextmanager
+def _reuse_fill_vectors():
+  """Keep a bounded set of host constants for Quadrants template dispatch."""
+  from quadrants import _kernels
+  from quadrants.lang.matrix import Vector
+
+  original = _kernels.fill_ndarray_matrix
+
+  @lru_cache(maxsize=16)
+  def constant(dtype, data):
+    return Vector(np.frombuffer(data, dtype=dtype).copy())
+
+  def fill(ndarray, val):
+    # Quadrants 1.6.0 specializes this kernel on vector identity. Never
+    # retain a caller's mutable vector or a view into device storage.
+    if type(val) is Vector and not val.is_host_access:
+      values = val.to_numpy()
+      if values.shape == (3,) and values.dtype in (np.float32, np.int32):
+        val = constant(values.dtype, values.tobytes())
+    return original(ndarray, val)
+
+  _kernels.fill_ndarray_matrix = fill
+  try:
+    yield
+  finally:
+    if _kernels.fill_ndarray_matrix is fill:
+      _kernels.fill_ndarray_matrix = original
+
+
+@contextmanager
 def solver_compat(version, capability, *, step_graphs=False):
   """Scope graph settings to the tested Windows stack and engine lifetime."""
   if (version != "1.7.0" or sys.platform != "win32" or capability != (8, 9)
@@ -278,6 +307,7 @@ def solver_compat(version, capability, *, step_graphs=False):
   # Keep CUDA graphs for dynamics, collision detection and integration.
   # Quadrants still executes the same solver kernels and iteration limits.
   with ExitStack() as restore:
+    restore.enter_context(_reuse_fill_vectors())
     for name in ("_kernel_solve_graph", "_kernel_solve_above_cap_graph",
                  "_kernel_solve_init_above_cap_graph"):
       kernel = getattr(getattr(solver_breakdown, name, None), "_primal", None)
