@@ -5,7 +5,10 @@ Preserves 100% REST API & `fleet.json` compatibility with `docs/index.html` (3D 
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import dataclasses
+import os
+import tempfile
 import json
 import math
 import pathlib
@@ -192,8 +195,9 @@ class FleetManager:
           ]
           self._next_id = (max(nums) + 1) if nums else (len(machines) + 1)
           return
-      except Exception:
-        pass
+        raise ValueError("Expected a non-empty fleet")
+      except (ValueError, KeyError, AttributeError, TypeError) as exc:
+        raise ValueError(f"Invalid fleet data in {FLEET_PATH}, original preserved") from exc
 
     cat = load_catalog().get("models", [])
     default_id = "sany_sw956e" if any(m["id"] == "sany_sw956e" for m in cat) else (cat[0]["id"] if cat else "sany_sw956e")
@@ -216,7 +220,30 @@ class FleetManager:
         "active_index": self._active_index,
         "machines": self._machines,
     }
-    FLEET_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Publish only complete snapshots. Windows requires closing the staged
+    # file before replacing a path on the same volume.
+    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=FLEET_PATH.parent,
+                                      prefix=".fleet-", suffix=".tmp", delete=False)
+    try:
+      with tmp:
+        json.dump(payload, tmp, ensure_ascii=False, indent=2, allow_nan=False)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+      os.replace(tmp.name, FLEET_PATH)
+    except BaseException:
+      pathlib.Path(tmp.name).unlink(missing_ok=True)
+      raise
+
+  @contextmanager
+  def _edit(self):
+    with self._lock:
+      # Edits replace or append entries, never mutate existing records.
+      before = self._machines.copy(), self._active_index, self._version, self._next_id
+      try:
+        yield
+      except Exception:
+        self._machines, self._active_index, self._version, self._next_id = before
+        raise
 
   def _pick_free_slot_locked(self) -> tuple[float, float, float]:
     used = [(m["pos"][0], m["pos"][1]) for m in self._machines]
@@ -241,7 +268,7 @@ class FleetManager:
     meta = find_catalog_entry(model_id)
     if meta is None:
       raise ValueError(f"Unknown model_id: {model_id}")
-    with self._lock:
+    with self._edit():
       self._machines = [{
           "instance_id": "m1",
           "model_id": meta["id"],
@@ -260,7 +287,7 @@ class FleetManager:
     meta = find_catalog_entry(model_id)
     if meta is None:
       raise ValueError(f"Unknown model_id: {model_id}")
-    with self._lock:
+    with self._edit():
       sx, sy, syaw = self._pick_free_slot_locked()
       inst_id = f"m{self._next_id}"
       self._next_id += 1
@@ -278,7 +305,7 @@ class FleetManager:
       return self.get_state_locked()
 
   def remove_machine(self, instance_id: str) -> dict:
-    with self._lock:
+    with self._edit():
       if len(self._machines) <= 1:
         return self.get_state_locked()
       self._machines = [m for m in self._machines if m["instance_id"] != instance_id]
@@ -288,7 +315,7 @@ class FleetManager:
       return self.get_state_locked()
 
   def select_machine(self, index: int) -> dict:
-    with self._lock:
+    with self._edit():
       if self._machines:
         self._active_index = max(0, min(int(index), len(self._machines) - 1))
         self._save_locked()

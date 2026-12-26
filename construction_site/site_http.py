@@ -77,6 +77,13 @@ def start_http_servers(engine, host=BIND_HOST, ui_port=UI_PORT, api_port=API_POR
       except (BrokenPipeError, ConnectionResetError, OSError):
         pass
 
+    def do_GET(self) -> None:
+      if urllib.parse.urlparse(self.path).path == "/healthz":
+        health = engine.get_health()
+        self._send_json(health, code=200 if health["ready"] else 503)
+        return
+      self._get()
+
     def do_OPTIONS(self) -> None:
       self.send_response(204)
       self._cors()
@@ -84,7 +91,7 @@ def start_http_servers(engine, host=BIND_HOST, ui_port=UI_PORT, api_port=API_POR
 
   class UIHandler(BaseHandler):
     @wake_on_request
-    def do_GET(self) -> None:
+    def _get(self) -> None:
       parsed = urllib.parse.urlparse(self.path)
       if parsed.path in ("/", "/index.html"):
         html = UI_HTML_PATH.read_bytes().replace(b"__SITE_API_PORT__", str(api_srv.server_address[1]).encode())
@@ -124,7 +131,7 @@ def start_http_servers(engine, host=BIND_HOST, ui_port=UI_PORT, api_port=API_POR
 
   class APIHandler(BaseHandler):
     @wake_on_request
-    def do_GET(self) -> None:
+    def _get(self) -> None:
       parsed = urllib.parse.urlparse(self.path)
       qs = urllib.parse.parse_qs(parsed.query)
       if parsed.path == "/api/catalog":

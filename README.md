@@ -47,6 +47,40 @@ python docs/serve_gallery.py
 python construction_site/genesis_site.py
 ```
 
+#### 本机发布与开发隔离
+
+稳定服务从仓库外的版本快照启动。每次发布使用独立目录，只打包测试通过的提交，保留上一版目录用于回退。开发测试不要使用稳定目录的车队文件和生成缓存。两套服务共用 GPU，跑基准时可先暂停其他实例并记录原状态。
+
+| 环境 | 工地 | 车队 API | 数据 |
+| --- | --- | --- | --- |
+| 稳定版 | [8181](http://127.0.0.1:8181/) | [8182](http://127.0.0.1:8182/api/fleet) | 版本目录内的独立车队和缓存 |
+| 开发测试（按需启动） | [8281](http://127.0.0.1:8281/) | [8282](http://127.0.0.1:8282/api/fleet) | 测试目录内的独立副本 |
+
+从项目根目录用 PowerShell 创建候选版本。请先运行测试并确认通过，提交相关文件后再打包。首次发布可复制开发车队作为初始数据，后续升级请在旧服务停止接收修改后复制其最新的 `construction_site/fleet.json`。
+
+```powershell
+python -m unittest discover -s construction_site -p 'test_*.py'
+if ($LASTEXITCODE) { throw "Tests failed" }
+$rev = git rev-parse --short HEAD
+$dest = Join-Path (Split-Path $PWD.Path) "site-releases/$rev"
+New-Item -ItemType Directory -Path $dest -ErrorAction Stop
+git archive --format=zip --output="$dest/source.zip" HEAD assets docs/catalog.json construction_site
+if ($LASTEXITCODE) { throw "Archive failed" }
+python -m zipfile -e "$dest/source.zip" $dest
+if ($LASTEXITCODE) { throw "Extract failed" }
+```
+
+在已准备好车队文件的版本目录中运行以下命令。开发测试请在单独副本中将两个端口分别设为 8281 和 8282。网页由 `site_http.py` 注入对应的 API 端口。
+
+```powershell
+$env:SITE_HOST = "127.0.0.1"
+$env:SITE_UI_PORT = "8181"
+$env:SITE_API_PORT = "8182"
+python construction_site/genesis_site.py --soil interactive --idle-timeout 60
+```
+
+发布后检查 [健康状态](http://127.0.0.1:8181/healthz)、车队数量、仿真时钟和三路视频。两个端口的 `/healthz` 在建场或重建、停止、非休眠时心跳超过 30 秒未更新时返回 503，正常运行或空闲休眠时返回 200。健康检查不唤醒休眠服务。车队更新通过同目录临时文件原子替换，写入失败时恢复内存状态。遇到无法解析的车队文件会保留原文件并报错，需先修复或恢复备份。
+
 ### 3. 性能观察与基准测试
 
 工地面板分别显示主画面生成帧率（FPS）、物理步频（Hz）和实时率（RTF）。物理步长为 1/60 秒，60 步/秒对应 1× 实时。主画面帧率统计服务端新生成的画面，客户端实际接收速率还受网络和读取速度影响。

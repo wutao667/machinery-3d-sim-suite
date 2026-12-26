@@ -346,6 +346,7 @@ class GenesisSiteEngine:
 
     # Live telemetry dict
     self._telemetry_lock = threading.Lock()
+    self._heartbeat = time.monotonic()
     self._telemetry: dict = {
         "engine": "Genesis Rigid" if self.soil == "off" else "Genesis GPU MPM",
         "soil": self.soil,
@@ -493,6 +494,15 @@ class GenesisSiteEngine:
         self.cam_follow = True
         self.cam_distance = 13.5
         self.cam_elevation_deg = 22.0
+
+  def get_health(self):
+    with self._telemetry_lock:
+      idle = self._telemetry.get("idle", False)
+      age = time.monotonic() - self._heartbeat
+      ready = (not self._stop_event.is_set() and not self._telemetry["rebuilding"]
+               and (idle or age < 30))
+      return {"ready": ready, "idle": idle, "paused": self._telemetry["paused"],
+              "heartbeat_age_s": round(age, 2)}
 
   def get_telemetry(self) -> dict:
     with self._telemetry_lock:
@@ -1241,6 +1251,7 @@ class GenesisSiteEngine:
 
       act_st = self._get_ctrl_state(active_m) if active_m else gf.MachineControlState()
       with self._telemetry_lock:
+        self._heartbeat = time.monotonic()
         self._telemetry = {
             "engine": "Genesis Rigid" if self.soil == "off" else "Genesis GPU MPM",
             "soil": self.soil,
