@@ -955,8 +955,19 @@ class GenesisSiteEngine:
         continue
       key = (iid, kind)
       target = (tuple(dofs), tuple(values))
-      if not self.show_gui and self._last_targets.get(key) == target:
-        continue
+      previous = self._last_targets.get(key)
+      if not self.show_gui and previous is not None:
+        if previous == target:
+          continue
+        # Steering often changes alone. A scalar write to a one-DOF slice
+        # avoids uploading a device index array and scattering the entire
+        # group. Keep the complete command cached for the next comparison.
+        if (kind == "position" and gs.__version__ == "1.7.0" and gs.use_zerocopy
+            and previous[0] == target[0] and len(set(dofs)) == len(dofs)):
+          changed = [i for i, value in enumerate(values) if value != previous[1][i]]
+          if len(changed) == 1:
+            i = changed[0]
+            dofs, values = slice(dofs[i], dofs[i] + 1), values[i]
       if kind == "velocity":
         ent.control_dofs_velocity(values, dofs)
       else:

@@ -646,6 +646,29 @@ class SitePerformanceTests(unittest.TestCase):
     self.assertEqual(first.control_dofs_velocity.call_count, 3)
     self.assertEqual(first.control_dofs_position.call_count, 3)
 
+  def test_position_delta_keeps_full_cache_and_skips_unchanged_axes(self):
+    engine = self.engine()
+    state = site.gf.MachineControlState()
+    machine = {"instance_id": "a", "model_id": "komatsu_wa380"}
+    engine.entities["a"] = ent = Mock()
+    engine.dof_maps["a"] = {"steer_actuator": 8, "boom_actuator": 11, "bucket_actuator": 12}
+    engine.asset_metas["a"] = Mock(actuators={
+        name: Mock(kind="position", ctrl_lo=-1, ctrl_hi=1) for name in engine.dof_maps["a"]
+    })
+    with patch.object(site.gs, "__version__", "1.7.0"), patch.object(site.gs, "use_zerocopy", True):
+      engine._drive_machine(machine, state, 0, 0)
+      self.assertEqual(ent.control_dofs_position.call_args.args[1], [8, 11, 12])
+      engine._drive_machine(machine, state, 0, 0.5)
+      ent.control_dofs_position.assert_called_with(0.31, slice(8, 9))
+      engine._drive_machine(machine, state, 0, 0.5)
+      self.assertEqual(ent.control_dofs_position.call_count, 2)
+      state.aux1_deg += 1
+      engine._drive_machine(machine, state, 0, 0.5)
+      self.assertEqual(ent.control_dofs_position.call_args.args[1], slice(11, 12))
+      engine.show_gui = True
+      engine._drive_machine(machine, state, 0, 0.5)
+      self.assertEqual(ent.control_dofs_position.call_args.args[1], [8, 11, 12])
+
   def test_static_pile_rejected(self):
     for pile, blocked in [("sand", "gravel"), ("gravel", "sand")]:
       engine = self.engine(active_pile=pile)
