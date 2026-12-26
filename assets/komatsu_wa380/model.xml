@@ -34,13 +34,18 @@
     <material name="wa_bk_mat" rgba="1 1 1 1" metallic="0.32" roughness="1.0">
       <layer texture="bk_col" role="rgb"/><layer texture="bk_rgh" role="roughness"/>
     </material>
-    <mesh name="ch_vis" file="chassis_vis.obj" inertia="shell"/>
+    <mesh name="rear_ch_vis" file="rear_chassis_vis.obj" inertia="shell"/>
+    <mesh name="front_ch_vis" file="front_chassis_vis.obj" inertia="shell"/>
+    <mesh name="fl_wheel_vis" file="front_left_wheel_vis.obj" inertia="shell"/>
+    <mesh name="fr_wheel_vis" file="front_right_wheel_vis.obj" inertia="shell"/>
+    <mesh name="rl_wheel_vis" file="rear_left_wheel_vis.obj" inertia="shell"/>
+    <mesh name="rr_wheel_vis" file="rear_right_wheel_vis.obj" inertia="shell"/>
     <mesh name="bm_vis" file="boom_linkage_vis.obj" inertia="shell"/>
     <mesh name="bk_vis" file="bucket_vis.obj" inertia="shell"/>
   </asset>
   <worldbody>
     <body name="komatsu_wa380" childclass="komatsu_wa380">
-      <geom name="chassis_visual" class="visual" mesh="ch_vis" material="wa_ch_mat"/>
+      <geom name="rear_chassis_visual" class="visual" mesh="rear_ch_vis" material="wa_ch_mat"/>
       <geom name="rear_col" class="collision" type="box" pos="-1.75 0 1.45" size="1.55 0.88 0.72" mass="10200"/>
       <geom name="cab_col" class="collision" type="box" pos="-0.20 0 2.48" size="0.72 0.74 0.85" mass="1200"/>
 
@@ -51,22 +56,27 @@
 
       <body name="rear_left_wheel" pos="-1.65 1.12 0.80">
         <joint name="rear_left_wheel_spin" type="hinge" axis="0 1 0" damping="18" armature="8"/>
+        <geom name="rear_left_wheel_visual" class="visual" mesh="rl_wheel_vis" material="wa_ch_mat"/>
         <geom class="tire_col" euler="1.5707963 0 0" size="0.80 0.30" mass="650"/>
       </body>
       <body name="rear_right_wheel" pos="-1.65 -1.12 0.80">
         <joint name="rear_right_wheel_spin" type="hinge" axis="0 1 0" damping="18" armature="8"/>
+        <geom name="rear_right_wheel_visual" class="visual" mesh="rr_wheel_vis" material="wa_ch_mat"/>
         <geom class="tire_col" euler="1.5707963 0 0" size="0.80 0.30" mass="650"/>
       </body>
 
       <body name="front_chassis" pos="0 0 0">
         <joint name="articulation_steer" type="hinge" pos="0 0 0.90" axis="0 0 1" range="-0.65 0.65" damping="25000" armature="500"/>
+        <geom name="front_chassis_visual" class="visual" mesh="front_ch_vis" material="wa_ch_mat"/>
         <geom name="front_col" class="collision" type="box" pos="1.30 0 1.25" size="0.85 0.58 0.52" mass="2800"/>
         <body name="front_left_wheel" pos="1.65 1.12 0.80">
           <joint name="front_left_wheel_spin" type="hinge" axis="0 1 0" damping="18" armature="8"/>
+          <geom name="front_left_wheel_visual" class="visual" mesh="fl_wheel_vis" material="wa_ch_mat"/>
           <geom class="tire_col" euler="1.5707963 0 0" size="0.80 0.30" mass="650"/>
         </body>
         <body name="front_right_wheel" pos="1.65 -1.12 0.80">
           <joint name="front_right_wheel_spin" type="hinge" axis="0 1 0" damping="18" armature="8"/>
+          <geom name="front_right_wheel_visual" class="visual" mesh="fr_wheel_vis" material="wa_ch_mat"/>
           <geom class="tire_col" euler="1.5707963 0 0" size="0.80 0.30" mass="650"/>
         </body>
         <body name="boom" pos="0 0 0">
