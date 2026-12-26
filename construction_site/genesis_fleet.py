@@ -138,6 +138,30 @@ def prepare_machine_asset(model_id: str, rel_xml_path: str) -> MachineAssetMeta:
   # A fresh timestamp invalidates file-backed mesh caches even when the
   # generated MJCF has not changed. Compare bytes to also repair bad files.
   generated = raw_xml.encode("utf-8")
+  if model_id in ("komatsu_wa380", "sany_sw956e"):
+    # Thin authored sheets fall between MPM grid nodes. Grow collision
+    # proxies away from the cavity, except the floor which must clear ground.
+    tree = ET.fromstring(generated)
+    # Allow a downward cutting edge with the lift arm raised for unloading.
+    tree.find(".//joint[@name='bucket_tilt']").set("range", "-1.45 0.65")
+    tree.find(".//position[@name='bucket_actuator']").set("ctrlrange", "-1.45 0.65")
+    actuators["bucket_actuator"].ctrl_lo = -1.45
+    for plate, axis, sign in (("bottom", 2, 1), ("back", 0, -1),
+                              ("left_cheek", 1, 1), ("right_cheek", 1, -1)):
+      geom = tree.find(f".//geom[@name='bucket_{plate}_col']")
+      if geom is None:
+        continue
+      size = list(map(float, geom.get("size").split()))
+      pos = list(map(float, geom.get("pos").split()))
+      half = max(size[axis], .19 if axis == 0 else .16)
+      pos[axis] += sign * (half - size[axis])
+      size[axis] = half
+      if plate == "bottom":
+        pos[0] -= .12
+        size[0] += .12
+      geom.set("size", " ".join(map(str, size)))
+      geom.set("pos", " ".join(map(str, pos)))
+    generated = ET.tostring(tree, encoding="utf-8")
   if not free_xml.is_file() or free_xml.read_bytes() != generated:
     free_xml.write_bytes(generated)
   return MachineAssetMeta(

@@ -197,6 +197,7 @@
 
     <div class="section-hdr">运行模式</div>
     <div id="mode-buttons"></div>
+    <small id="scoop-hint" hidden>自动入仓从中央起点出发。再次作业前按 R 重置整个工地。手动铲料时，先将动臂设为 7°、铲斗设为 −1°，缓慢入堆后按 ← 收斗、↑ 举升。</small>
 
     <div class="section-hdr">手动控制滑块</div>
     <div id="sliders-box"></div>
@@ -444,10 +445,11 @@
         ["patrol", "Auto: Site Patrol (自动巡检)"],
       ];
       if (isLoader && t.soil !== "off") {
-        if (t.active_pile !== "gravel") modes.push(["scoop_sand", "Auto: Scoop Sand (自动铲沙)"]);
-        if (t.active_pile !== "sand") modes.push(["scoop_gravel", "Auto: Scoop Gravel (自动铲碎石)"]);
+        if (t.active_pile !== "gravel") modes.push(["scoop_sand", "自动铲沙并卸入料仓"]);
+        if (t.active_pile !== "sand") modes.push(["scoop_gravel", "自动铲碎石并卸入料仓"]);
       }
       const mb = document.getElementById("mode-buttons");
+      document.getElementById("scoop-hint").hidden = !isLoader || t.soil === "off";
       mb.innerHTML = "";
       modes.forEach(([k, lbl]) => {
         const b = document.createElement("button");
@@ -469,7 +471,7 @@
           ["speed_mps", "车速 Speed (m/s)", -3.5, 3.5, 0.1],
           ["steer_or_turn", "转向 Steer", -1.0, 1.0, 0.05],
           ["aux1_deg", "动臂/铲刀 Aux1 (deg)", -15, 45, 1],
-          ["aux2_deg", "铲斗/松土器 Aux2 (deg)", -48, 35, 1],
+          ["aux2_deg", "铲斗/松土器 Aux2 (deg)", isLoader ? -82 : -48, 35, 1],
         ];
         sb.innerHTML = "";
         specs.forEach(([key, label, min, max, step]) => {

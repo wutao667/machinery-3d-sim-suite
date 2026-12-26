@@ -43,8 +43,9 @@ SAND_MOUND_OBJ = gf.GENESIS_CACHE_DIR / "site_sand_mound.obj"
 GRAVEL_MOUND_OBJ = gf.GENESIS_CACHE_DIR / "site_gravel_mound.obj"
 
 
-SAND_PILE_XY = (9.5, 3.8)
-GRAVEL_PILE_XY = (9.5, -3.8)
+SAND_PILE_XY = (9.5, 5.35)
+GRAVEL_PILE_XY = (9.5, -5.35)
+HOPPER_X = 10.3
 DUMP_BAY_XY = (-14.5, 0.0)
 MAIN_POSE = dict(pos=(-5.0, -13.0, 7.5), lookat=(3.5, 0.5, 1.0), up=(0.0, 0.0, 1.0))
 CAB_POSE = dict(pos=(0.0, 0.0, 3.0), lookat=(8.0, 0.0, 1.5), up=(0.0, 0.0, 1.0))
@@ -595,8 +596,8 @@ class GenesisSiteEngine:
             gravity=(0.0, 0.0, -9.81),
         ),
         mpm_options=gs.options.MPMOptions(
-            lower_bound=(-4.0, -8.0, -0.5),
-            upper_bound=(14.5, 8.0, 4.8),
+            lower_bound=(-4.0, -9.9, -0.5),
+            upper_bound=(14.5, 9.9, 4.8),
             grid_density=self.grid_density,
             particle_size=self.particle_size,
             enable_CPIC=self.soil == "full",
@@ -627,7 +628,7 @@ class GenesisSiteEngine:
         surface=gs.surfaces.Rough(color=(0.50, 0.48, 0.44)),
     )
 
-    # These fixed obstacles are outside the MPM bounds (|y| <= 8, x >= -4).
+    # These fixed obstacles are outside the MPM bounds (|y| <= 9.9, x >= -4).
     # Keep their vehicle collisions, but skip per-particle coupling checks.
     for xm in (-16.0, -8.0, 0.0, 8.0, 14.0):
       for ym in (-11.0, 11.0):
@@ -660,19 +661,28 @@ class GenesisSiteEngine:
     self._finish_scene(scene, piles)
 
   def _add_stockpiles(self, scene):
+    # Ground-level receiving hopper. All four walls exchange momentum
+    # with MPM particles. The existing ground plane forms the floor.
+    for x, y, width, depth in (
+        (HOPPER_X - 1.6, 0, .30, 3.9), (HOPPER_X + 1.6, 0, .30, 3.9),
+        (HOPPER_X, 1.8, 3.2, .30), (HOPPER_X, -1.8, 3.2, .30)):
+      scene.add_entity(
+          material=gs.materials.Rigid(),
+          morph=gs.morphs.Box(size=(width, depth, .65), pos=(x, y, .325), fixed=True),
+          surface=gs.surfaces.Rough(color=(.24, .42, .55)))
     sand_obj, gravel_obj = _ensure_stockpile_meshes()
     piles = []
     for name, mesh, xy, color, properties in (
         ("sand", sand_obj, SAND_PILE_XY, (0.88, 0.72, 0.42),
-         dict(E=4.5e5, rho=1650.0, von_mises_yield_stress=38000.0, yield_lower=0.025, yield_higher=0.0045)),
+         dict(E=4.5e5, rho=1650.0, friction_angle=36)),
         ("gravel", gravel_obj, GRAVEL_PILE_XY, (0.38, 0.40, 0.44),
-         dict(E=5.5e5, rho=2050.0, von_mises_yield_stress=52000.0, yield_lower=0.022, yield_higher=0.0040)),
+         dict(E=5.5e5, rho=2050.0, friction_angle=41)),
     ):
       dynamic = self.active_pile in ("both", name)
       morph = gs.morphs.Mesh(file=str(mesh), pos=(*xy, 0.02), fixed=not dynamic)
       if dynamic:
         piles.append(scene.add_entity(
-            material=gs.materials.MPM.ElastoPlastic(nu=0.25, use_von_mises=True, **properties),
+            material=gs.materials.MPM.Sand(nu=0.25, **properties),
             morph=morph, surface=gs.surfaces.Rough(color=color, vis_mode="particle")))
       else:
         scene.add_entity(material=gs.materials.Rigid(), morph=morph,
@@ -701,9 +711,9 @@ class GenesisSiteEngine:
       yaw_deg = float(m.get("yaw_deg", 0.0))
       ent = scene.add_entity(
           material=gs.materials.Rigid(
-              coup_friction=1.2,
+              coup_friction=.38 if model_id in ("komatsu_wa380", "sany_sw956e") else 1.2,
               coup_restitution=0.0,
-              coup_softness=0.002,
+              coup_softness=.04 if model_id in ("komatsu_wa380", "sany_sw956e") else .002,
           ),
           morph=gs.morphs.MJCF(
               file=str(meta.free_xml_path),
@@ -815,52 +825,66 @@ class GenesisSiteEngine:
       t: float,
       dt: float,
   ) -> tuple[float, float]:
-    target_xy = SAND_PILE_XY if st.mode == "scoop_sand" else GRAVEL_PILE_XY
-    if st.stage_start_time < 0.0:
+    # One loading pass. The reference point is the rear chassis, about
+    # 4.8 m behind the edge. Keep the wheels loaded during penetration.
+    x, y = pos[:2]
+    tx, ty = SAND_PILE_XY if st.mode == "scoop_sand" else GRAVEL_PILE_XY
+    if st.stage_start_time < 0:
       st.stage_start_time = t
-    dt_s = t - st.stage_start_time
+    age = t - st.stage_start_time
 
-    def steer_toward(tx: float, ty: float, reverse: bool = False) -> tuple[float, float]:
-      dx, dy = tx - float(pos[0]), ty - float(pos[1])
-      dist = math.hypot(dx, dy)
-      desired = math.atan2(dy, dx) + (math.pi if reverse else 0.0)
-      err = (desired - yaw + math.pi) % (2 * math.pi) - math.pi
-      steer = float(np.clip(err * 1.4, -1.0, 1.0)) * (-1.0 if reverse else 1.0)
-      return dist, steer
+    def steer(px, py, gain):
+      error = (math.atan2(py - y, px - x) - yaw + math.pi) % (2 * math.pi) - math.pi
+      return max(-1., min(1., gain * error))
 
-    spd, trn = 0.0, 0.0
+    def advance(stage):
+      st.scoop_stage = stage
+      st.stage_start_time = t
+
     if st.scoop_stage == 0:
-      st.phase_text = "Approach Stockpile"
-      dist, trn = steer_toward(target_xy[0] - 4.0, target_xy[1])
-      st.aux1_deg = self._ramp(st.aux1_deg, -8.0, 28.0, dt)
-      st.aux2_deg = self._ramp(st.aux2_deg, 2.0, 35.0, dt)
-      spd = 2.2 if dist > 1.2 else 1.0
-      if dist < 1.3 or dt_s > 6.0:
-        st.scoop_stage, st.stage_start_time = 1, t
-    elif st.scoop_stage == 1:
-      st.phase_text = "Scoop MPM Material"
-      dist, trn = steer_toward(target_xy[0], target_xy[1])
-      st.aux1_deg = self._ramp(st.aux1_deg, -8.5, 25.0, dt)
-      st.aux2_deg = self._ramp(st.aux2_deg, 3.0 if dt_s < 1.6 else 28.0, 40.0, dt)
-      spd = 2.1 if dt_s < 2.2 else 0.5
-      if dt_s > 2.8:
-        st.scoop_stage, st.stage_start_time = 2, t
-    elif st.scoop_stage == 2:
-      st.phase_text = "Curl & Lift Load"
-      spd = -1.6 if dt_s < 1.8 else 0.0
-      trn = 0.0
-      st.aux1_deg = self._ramp(st.aux1_deg, 34.0, 30.0, dt)
-      st.aux2_deg = self._ramp(st.aux2_deg, 30.0, 35.0, dt)
-      if dt_s > 2.4:
-        st.scoop_stage, st.stage_start_time = 3, t
-    elif st.scoop_stage == 3:
-      st.phase_text = "Dump MPM Load"
-      spd, trn = 0.0, 0.0
-      st.aux1_deg = self._ramp(st.aux1_deg, 32.0, 25.0, dt)
-      st.aux2_deg = self._ramp(st.aux2_deg, -46.0, 55.0, dt)
-      if dt_s > 3.0:
-        st.scoop_stage, st.stage_start_time = 0, t
-    return spd, trn
+      distance = math.hypot(tx - x, ty - y)
+      if distance > 6.65 and (age <= 4.8 or distance > 7.5):
+        st.phase_text = "Approach stockpile"
+        st.aux1_deg, st.aux2_deg = 7., -1.
+        if age > 12:
+          advance(5)
+          return 0., 0.
+        return 2.3, steer(tx, ty, 1.75)
+      advance(1)
+      age = 0.
+    if st.scoop_stage == 1:
+      st.aux1_deg = min(34., 7 + 21 * age)
+      st.aux2_deg = min(13., -1 + 28 * age)
+      if age < .55:
+        st.phase_text = "Fill and curl"
+        return 1.3, 0.
+      if x >= .7:
+        st.phase_text = "Lift and reverse"
+        if age > 8:
+          advance(5)
+          return 0., 0.
+        return -2.2, 0.
+      advance(2)
+      age = 0.
+    if st.scoop_stage == 2:
+      st.phase_text = "Carry to hopper"
+      st.aux1_deg, st.aux2_deg = 34., 13.
+      if age > 10:
+        advance(5)
+        return 0., 0.
+      if x < 4.55:
+        return 2.2, steer(HOPPER_X, 0., 1.8)
+      advance(3)
+      age = 0.
+    if st.scoop_stage == 3:
+      st.phase_text = "Tip into hopper"
+      st.aux2_deg = max(-82., 13 - 55 * age)
+      st.aux1_deg = min(45., 34 + 12 * age)
+      if age > 5:
+        advance(4)
+      return 0., steer(HOPPER_X, 0., 1.8)
+    st.phase_text = "本轮结束，请重置工地后再试" if st.scoop_stage == 4 else "行驶受阻，请重置工地"
+    return 0., 0.
 
   def _drive_machine(
       self,
@@ -1199,7 +1223,9 @@ class GenesisSiteEngine:
               if keys["up"]: act_st.aux1_deg = min(45.0, act_st.aux1_deg + 32.0 * dt)
               elif keys["down"]: act_st.aux1_deg = max(-15.0, act_st.aux1_deg - 32.0 * dt)
               if keys["left"]: act_st.aux2_deg = min(35.0, act_st.aux2_deg + 40.0 * dt)
-              elif keys["right"]: act_st.aux2_deg = max(-48.0, act_st.aux2_deg - 40.0 * dt)
+              elif keys["right"]:
+                limit = -82. if active_m["model_id"] in ("komatsu_wa380", "sany_sw956e") else -48.
+                act_st.aux2_deg = max(limit, act_st.aux2_deg - 40.0 * dt)
             elif act_st.kb_active:
               act_st.kb_active = False
               act_st.speed_mps = 0.0
