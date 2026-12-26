@@ -12,22 +12,27 @@ from numba import njit
 
 
 @njit
-def _translation_limits(poses):
-  """Return limits only for finite translations with an identity linear part."""
+def _point_poses(pos, active, hidden):
+  # Genesis draws an inactive particle at gu.nowhere(). Keep it in the
+  # bounds calculation, just as for a regular instance at that location.
+  poses = np.empty((len(pos), 4, 4), np.float32)
   limits = np.empty((2, 3), np.float32)
-  for axis in range(3):
-    limits[0, axis] = limits[1, axis] = poses[0, axis, 3]
-  for i in range(len(poses)):
+  for i in range(len(pos)):
     for axis in range(3):
-      for j in range(3):
-        if poses[i, axis, j] != (axis == j):
-          return None
-      x = poses[i, axis, 3]
+      x = pos[i, axis] if active[i] else hidden[axis]
       if not np.isfinite(x):
         return None
-      limits[0, axis] = min(limits[0, axis], x)
-      limits[1, axis] = max(limits[1, axis], x)
-  return limits
+      if i == 0:
+        limits[0, axis] = limits[1, axis] = x
+      else:
+        limits[0, axis] = min(limits[0, axis], x)
+        limits[1, axis] = max(limits[1, axis], x)
+      for j in range(3):
+        poses[i, axis, j] = axis == j
+      poses[i, axis, 3] = x
+      poses[i, 3, axis] = 0
+    poses[i, 3, 3] = 1
+  return poses, limits
 
 
 @njit
@@ -39,29 +44,30 @@ def _transpose_poses(src, dst):
         dst[k, i, j] = src[k, j, i]
 
 
-def _update_particles(jit, primitives, poses):
-  # Genesis 1.7.0 update_poses uses advanced indexing and transforms a
-  # bounding box per instance. A particle cloud occupies one contiguous run.
-  if (len(primitives) != 1 or poses.ndim != 4 or poses.shape[0] != 1
-      or poses.shape[1] < 256 or poses.shape[2:] != (4, 4) or poses.dtype != np.float32):
+def _update_particles(jit, primitive, pos, active, hidden):
+  if (pos.ndim != 2 or pos.shape[1] != 3 or len(pos) < 256 or pos.dtype != np.float32
+      or active.shape != (len(pos),) or active.dtype != np.bool_
+      or hidden.shape != (3,) or hidden.dtype != np.float32):
     return False
-  idx = jit._primitive_index.get(primitives[0])
-  if idx is None or jit.is_instance_placed[idx] or jit.n_instances[idx] != poses.shape[1]:
+  idx = jit._primitive_index.get(primitive)
+  if idx is None or jit.is_instance_placed[idx] or jit.n_instances[idx] != len(pos):
     return False
   start, end = jit.instances_start[idx:idx + 2]
   dst = jit.instances_pose[start:end]
-  if dst.shape != poses[0].shape:
+  if dst.shape != (len(pos), 4, 4):
     return False
-  limits = _translation_limits(poses[0])
-  if limits is None:
+  result = _point_poses(pos, active, hidden)
+  if result is None:
     return False
+  poses, limits = result
+  primitive.poses = poses
   # Match transform_box's float32 operation order even for asymmetric boxes.
   lo, hi = jit.bounds_geom[idx]
   centre = (lo + hi) * 0.5
   half = (hi - lo) * 0.5
   jit.instance_bounds[idx, 0] = (centre + limits[0]) - half
   jit.instance_bounds[idx, 1] = (centre + limits[1]) + half
-  _transpose_poses(poses[0], dst)
+  _transpose_poses(poses, dst)
   jit.is_pose_changed[idx] = True
   jit._scene.bump_revision()
   return True
@@ -96,22 +102,56 @@ def use_host_camera_poses(camera, version):
   rasterizer.update_camera = update_camera
 
 
+def _read_particles(ctx, tensor, nodes, arrays_host, dtype=None):
+  # The two piles are slices of the same (particles, 1, ...) tensor.
+  # Key Genesis's per-sync host cache on that whole array, then slice on
+  # the CPU. Never reuse the host snapshot across simulation steps.
+  base = getattr(tensor, "_base", None)
+  if (base is not None and isinstance(nodes.selection.rows, slice) and nodes.selection.rows == slice(None)
+      and tensor.ndim in (2, 3) and tensor.shape[0] == 1
+      and base.shape[1:] == (1, *tensor.shape[2:]) and base.dtype == tensor.dtype
+      and base.is_contiguous() and tensor.is_contiguous()
+      and not tensor.is_neg() and not tensor.is_conj()
+      and tensor.shape[1] < len(base) <= 4 * tensor.shape[1]):
+    stride = base.stride(0)
+    offset = tensor.storage_offset() - base.storage_offset()
+    if stride and offset >= 0 and offset % stride == 0:
+      first = offset // stride
+      last = first + tensor.shape[1]
+      if last <= len(base):
+        full = ctx._read(base.transpose(0, 1), nodes, arrays_host, dtype=dtype)
+        return full[:, first:last]
+  return ctx._read(tensor, nodes, arrays_host, dtype=dtype)
+
+
 def optimize_particle_upload(camera, version):
   if version != "1.7.0":
     return
   context = getattr(getattr(camera, "_rasterizer", None), "_context", None)
-  jit = getattr(context, "jit", None)
-  if jit is None or "update_poses" in vars(jit):
+  if (getattr(context, "jit", None) is None or "_sync_shape_nodes" in vars(context)
+      or "update_poses" in vars(context.jit)):
     return
-  ref = weakref.ref(jit)
-  original = type(jit).update_poses
+  from genesis.engine.render_context import Points
+  from genesis.utils.geom import nowhere
 
-  def update_poses(primitives, poses):
-    renderer = ref()
-    if not _update_particles(renderer, primitives, poses):
-      return original(renderer, primitives, poses)
+  ref = weakref.ref(context)
+  original = type(context)._sync_shape_nodes
+  hidden = nowhere()
 
-  jit.update_poses = update_poses
+  def sync(shape, nodes, arrays_host):
+    ctx = ref()
+    # Only existing sphere instances in a single rendered world. Leave
+    # node creation, markers, pixel points and tetrahedra to Genesis.
+    if (isinstance(shape, Points) and not nodes.is_marker and len(nodes.nodes) == 1
+        and nodes.tets_mesh is None and shape.radius > 0 and shape.is_active is not None):
+      pos = _read_particles(ctx, shape.pos, nodes, arrays_host)
+      active = _read_particles(ctx, shape.is_active, nodes, arrays_host, dtype=np.bool_)
+      if (len(pos) == len(active) == 1
+          and _update_particles(ctx.jit, nodes.nodes[0].mesh.primitives[0], pos[0], active[0], hidden)):
+        return
+    return original(ctx, shape, nodes, arrays_host)
+
+  context._sync_shape_nodes = sync
 
 
 def build_small_scene(scene, version) -> bool:

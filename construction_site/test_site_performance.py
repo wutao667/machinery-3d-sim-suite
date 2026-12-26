@@ -16,7 +16,7 @@ import numpy as np
 import genesis_site as site
 from benchmark_site import Benchmark
 from genesis_compat import (_adapter, _bind_with_context_info, _load_gl_functions, _reuse_fill_vectors,
-                            _reuse_render_passes, _update_particles,
+                            _read_particles, _reuse_render_passes, _update_particles,
                             build_small_scene, release_scene_views, render_compat, retain_rebuild_cache,
                             solver_compat, track_scene_arrays, use_host_camera_poses)
 
@@ -248,39 +248,74 @@ class SitePerformanceTests(unittest.TestCase):
         engine._update_cameras_and_render(0, None, None, None)
         self.assertEqual(engine._render_main.call_count, count)
 
+  def test_particle_readback_combines_slices_only_within_a_frame(self):
+    from genesis.vis.rasterizer_context import RasterizerContext
+    torch = site.torch
+    # Genesis cache keys include the identity of the rows selection.
+    class Rows:
+      rows = slice(None)
+    nodes = SimpleNamespace(selection=Rows())
+    for base in (torch.rand(16, 1, 3), torch.rand(16, 1) > 0.5):
+      first, second = base.transpose(0, 1).split([9, 7], dim=1)
+      cache = {}
+      for view in (first, second):
+        result = _read_particles(RasterizerContext, view, nodes, cache)
+        np.testing.assert_array_equal(result, view.numpy())
+      self.assertEqual(len(cache), 1)
+      with patch("genesis.vis.rasterizer_context.tensor_to_array", return_value=base.transpose(0, 1).numpy()) as copy:
+        _read_particles(RasterizerContext, first, nodes, {})
+        copy.assert_called_once()
+      for view in (first[:, ::2], first[:, :1]):
+        ctx = Mock()
+        _read_particles(ctx, view, nodes, {})
+        self.assertIs(ctx._read.call_args.args[0], view)
+
   def test_particle_upload_matches_genesis_buffers_and_bounds(self):
     from genesis.ext.pyrender.jit_render import JITRenderer
 
+    class Primitive:
+      poses = None
+
+    sand = Primitive()
+
     def renderer():
       return SimpleNamespace(
-          _primitive_index={"sand": 1}, n_instances=np.array([2, 512, 1]),
+          _primitive_index={sand: 1}, n_instances=np.array([2, 512, 1]),
           instances_start=np.array([0, 2, 514, 515]), instances_pose=np.zeros((515, 4, 4), np.float32),
           is_instance_placed=np.zeros(3, bool), is_pose_changed=np.zeros(3, bool),
           instance_bounds=np.zeros((3, 2, 3), np.float32), _scene=Mock(),
           bounds_geom=np.tile(np.array([[-0.3, -0.7, -0.2], [0.12, 0.43, 0.4]], np.float32), (3, 1, 1)))
 
-    poses = np.tile(np.eye(4, dtype=np.float32), (1, 512, 1, 1))
-    poses[0, :, :3, 3] = np.random.default_rng(42).normal(size=(512, 3))
-    actual, expected = renderer(), renderer()
-    JITRenderer.update_poses(expected, ("sand",), poses)
-    self.assertTrue(_update_particles(actual, ("sand",), poses))
-    for field in ("instances_pose", "instance_bounds", "is_pose_changed"):
-      np.testing.assert_array_equal(getattr(actual, field), getattr(expected, field))
-    actual._scene.bump_revision.assert_called_once_with()
+    pos = np.random.default_rng(42).normal(size=(512, 3)).astype(np.float32)
+    active = np.ones(512, dtype=bool)
+    hidden = np.array([2333333, 6666666, 5201314], np.float32)
+    for stride in (0, 7, 1):
+      if stride:
+        active[::stride] = False
+      poses = np.tile(np.eye(4, dtype=np.float32), (1, 512, 1, 1))
+      poses[0, :, :3, 3] = np.where(active[:, None], pos, hidden)
+      actual, expected = renderer(), renderer()
+      JITRenderer.update_poses(expected, (sand,), poses)
+      self.assertTrue(_update_particles(actual, sand, pos, active, hidden))
+      np.testing.assert_array_equal(sand.poses, poses[0])
+      for field in ("instances_pose", "instance_bounds", "is_pose_changed"):
+        np.testing.assert_array_equal(getattr(actual, field), getattr(expected, field))
+      actual._scene.bump_revision.assert_called_once_with()
 
     untouched = renderer()
-    self.assertFalse(_update_particles(untouched, ("missing",), poses))
+    sand.poses = None
+    active[:] = True
+    self.assertFalse(_update_particles(untouched, Primitive(), pos, active, hidden))
     untouched.instances_start[2] -= 1
-    self.assertFalse(_update_particles(untouched, ("sand",), poses))
+    self.assertFalse(_update_particles(untouched, sand, pos, active, hidden))
     untouched.instances_start[2] += 1
     untouched.is_instance_placed[1] = True
-    self.assertFalse(_update_particles(untouched, ("sand",), poses))
+    self.assertFalse(_update_particles(untouched, sand, pos, active, hidden))
     untouched.is_instance_placed[1] = False
-    poses[0, -1, 0, 0] = 0.5
-    self.assertFalse(_update_particles(untouched, ("sand",), poses))
-    poses[0, -1, 0, 0] = 1
-    poses[0, -1, 0, 3] = np.nan
-    self.assertFalse(_update_particles(untouched, ("sand",), poses))
+    self.assertFalse(_update_particles(untouched, sand, pos, active[:-1], hidden))
+    pos[-1, 0] = np.nan
+    self.assertFalse(_update_particles(untouched, sand, pos, active, hidden))
+    self.assertIsNone(sand.poses)
     untouched._scene.bump_revision.assert_not_called()
     self.assertFalse(untouched.instances_pose.any())
 
