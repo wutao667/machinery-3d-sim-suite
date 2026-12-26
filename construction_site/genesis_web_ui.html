@@ -264,8 +264,8 @@
 
   <script>
     const IS_LOCAL = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-    const SITE_API = IS_LOCAL ? "http://127.0.0.1:8082" : window.location.origin;
-    const GALLERY_URL = IS_LOCAL ? "http://127.0.0.1:8090/" : (window.location.origin + "/gallery/");
+    const SITE_API = IS_LOCAL ? "http://127.0.0.1:__SITE_API_PORT__" : window.location.origin;
+    const GALLERY_URL = IS_LOCAL ? `http://127.0.0.1:8090/?site=${encodeURIComponent(location.origin + "/")}&api=${encodeURIComponent(SITE_API)}` : (window.location.origin + "/gallery/");
 
     const cabImg = document.getElementById("cab-img");
     const radarImg = document.getElementById("radar-img");
